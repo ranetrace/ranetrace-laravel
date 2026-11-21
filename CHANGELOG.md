@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Added
+- **PHP 8.6 is supported on Laravel 13**, and the test suite runs there. Laravel 12 never received the PHP 8.6 fixes, so on Laravel 12 stay on PHP 8.5 or older.
+
 ## [1.9.1] - 2026-11-18
 
 Requires `ranetrace/ranetrace-php` 1.8.1 or later: the entry below is a change in the shared core.
