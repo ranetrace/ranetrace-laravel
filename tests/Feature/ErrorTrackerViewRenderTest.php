@@ -118,6 +118,19 @@ test('the config block carries the laravel route and configured values', functio
         ]);
 });
 
+/**
+ * In the browser an empty pattern is found in every message, which silences
+ * every error, and an entry that is not a string throws inside the script.
+ * `CaptureScript::withConfig()` in ranetrace-php reduces the list to what the
+ * route applies, so this holds from the core release that carries it.
+ */
+test('an ignored errors entry that is not a non-empty string never reaches the script', function (): void {
+    config(['ranetrace.javascript_errors.ignored_errors' => ['', null, 404, ['nested'], 'Only this one']]);
+
+    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['ignoredErrors'])
+        ->toBe(['Only this one']);
+});
+
 test('the config block defaults to the ignore list shared with ranetrace-php', function (): void {
     $config = renderedTrackerConfig(view('ranetrace::error-tracker')->render());
 
