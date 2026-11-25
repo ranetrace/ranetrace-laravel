@@ -139,6 +139,23 @@ test('an empty ignored errors entry ignores no report', function (): void {
     Bus::assertDispatchedTimes(HandleJavaScriptErrorJob::class, 1);
 });
 
+/**
+ * The browser script draws against the sample rate before it sends a report.
+ * A second draw here keeps the square of the rate, about a quarter at 0.5.
+ */
+test('every report the browser sends is queued, whatever the sample rate', function (float $rate): void {
+    config(['ranetrace.javascript_errors.sample_rate' => $rate]);
+
+    foreach (range(1, 30) as $number) {
+        $this->postJson(route('ranetrace.javascript-errors.store'), [
+            'message' => "Error number {$number}",
+            'url' => 'https://example.com/test',
+        ])->assertOk()->assertExactJson(['success' => true, 'message' => 'Error received']);
+    }
+
+    Bus::assertDispatchedTimes(HandleJavaScriptErrorJob::class, 30);
+})->with([0.5, 0.0]);
+
 test('it sanitizes breadcrumbs', function (): void {
     $response = $this->postJson(route('ranetrace.javascript-errors.store'), [
         'message' => 'Test error',

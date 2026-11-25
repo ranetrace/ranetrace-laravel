@@ -23,9 +23,13 @@ use Throwable;
  * The sixteen-key item, its id, its caps and its breadcrumb rules live in
  * `Ranetrace\Php\JavaScript\ErrorItemBuilder`, shared with
  * `ranetrace/ranetrace-php`. What stays here is the Laravel half: the config
- * gates, the validator, the ignore and sample filters, and the four fields a
- * browser must never be trusted to state, which this application observes for
- * itself.
+ * gates, the validator, the ignore filter, and the four fields a browser must
+ * never be trusted to state, which this application observes for itself.
+ *
+ * `javascript_errors.sample_rate` is not applied here. The browser script
+ * draws against it before it sends a report, so what arrives is the share the
+ * rate asked for already, and a second draw here would keep the square of the
+ * rate.
  */
 class JavaScriptErrorController extends Controller
 {
@@ -135,14 +139,6 @@ class JavaScriptErrorController extends Controller
                     'message' => 'Error ignored based on pattern',
                 ], 200);
             }
-        }
-
-        $sampleRate = config('ranetrace.javascript_errors.sample_rate', 1.0);
-        if ($sampleRate < 1.0 && mt_rand() / mt_getrandmax() > $sampleRate) {
-            return response()->json([
-                'success' => true,
-                'message' => 'Error sampled out',
-            ], 200);
         }
 
         $errorData = (new ErrorItemBuilder(CoreConfig::make(), Core::scrubber()))->build(

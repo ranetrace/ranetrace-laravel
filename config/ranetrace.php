@@ -140,7 +140,10 @@ return [
         'queue_name' => env('RANETRACE_JAVASCRIPT_ERRORS_QUEUE_NAME', null), // unset: the connection's default queue
         'timeout' => env('RANETRACE_JAVASCRIPT_ERRORS_TIMEOUT', 10),
         'throttle' => env('RANETRACE_JAVASCRIPT_ERRORS_THROTTLE', '60,1'),
-        'sample_rate' => env('RANETRACE_JAVASCRIPT_ERRORS_SAMPLE_RATE', 1.0), // 1.0 = 100%, 0.1 = 10%
+        // The share of errors the browser script sends: 1.0 = 100%, 0.1 = 10%.
+        // It is part of the rendered page, so a page served from a full-page
+        // cache keeps the rate it was rendered with until that cache expires.
+        'sample_rate' => env('RANETRACE_JAVASCRIPT_ERRORS_SAMPLE_RATE', 1.0),
         'ignored_errors' => [
             // Browser quirks and unfixable issues
             'ResizeObserver loop limit exceeded',
