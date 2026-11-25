@@ -181,7 +181,34 @@ test('every report the browser sends is queued, whatever the sample rate', funct
     }
 
     Bus::assertDispatchedTimes(HandleJavaScriptErrorJob::class, 30);
-})->with([0.5, 0.0]);
+})->with([0.5, 0.01]);
+
+/**
+ * A rate of zero asks for no JavaScript errors at all, and the script is not
+ * the only thing that can post here: a page from a cache still carries the
+ * rate it was rendered with, and a bot can post straight to the route.
+ */
+test('at a sample rate of zero the route queues nothing', function (int|float|string $rate): void {
+    config(['ranetrace.javascript_errors.sample_rate' => $rate]);
+
+    $this->postJson(route('ranetrace.javascript-errors.store'), [
+        'message' => 'Test error message',
+        'url' => 'https://example.com/test',
+    ])->assertOk()->assertExactJson(['success' => true, 'message' => 'Error sampled out']);
+
+    Bus::assertNotDispatched(HandleJavaScriptErrorJob::class);
+})->with(['a float' => [0.0], 'an integer' => [0], 'below zero' => [-1.0], 'a numeric string' => ['0']]);
+
+test('a sample rate that is not a number samples nothing out', function (): void {
+    config(['ranetrace.javascript_errors.sample_rate' => 'half']);
+
+    $this->postJson(route('ranetrace.javascript-errors.store'), [
+        'message' => 'Test error message',
+        'url' => 'https://example.com/test',
+    ])->assertOk()->assertExactJson(['success' => true, 'message' => 'Error received']);
+
+    Bus::assertDispatchedTimes(HandleJavaScriptErrorJob::class, 1);
+});
 
 test('it sanitizes breadcrumbs', function (): void {
     $response = $this->postJson(route('ranetrace.javascript-errors.store'), [
