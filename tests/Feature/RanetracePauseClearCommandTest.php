@@ -79,3 +79,17 @@ test('--feature ends with the troubleshooting tip for the pause reason', functio
     '500' => ['500', "Ranetrace backend error: check the backend API's health and logs"],
     'an unknown reason' => ['418', 'Check ranetrace_internal logs for more details'],
 ]);
+
+test('--feature points at the configured internal log, relative to the base path when it lies under it', function (string $path, string $printed): void {
+    config(['logging.channels.ranetrace_internal.path' => $path]);
+    app(RanetracePauseManager::class)->setFeaturePause('errors', 900, '429');
+
+    $this->artisan('ranetrace:pause-clear', ['--feature' => 'errors'])
+        ->expectsConfirmation("Clear pause for 'errors' and resume processing?", 'yes')
+        ->expectsOutput("  • Review: {$printed}")
+        ->assertSuccessful();
+})->with([
+    'the default path' => [fn (): string => base_path('storage/logs/ranetrace-internal.log'), 'storage/logs/ranetrace-internal.log'],
+    'under the base path' => [fn (): string => base_path('storage/logs/custom-internal.log'), 'storage/logs/custom-internal.log'],
+    'outside the base path' => ['/var/log/ranetrace/internal.log', '/var/log/ranetrace/internal.log'],
+]);

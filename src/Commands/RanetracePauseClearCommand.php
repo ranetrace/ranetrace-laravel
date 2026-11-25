@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
+use Ranetrace\Laravel\Support\InternalLogger;
 
 class RanetracePauseClearCommand extends Command
 {
@@ -205,7 +206,18 @@ class RanetracePauseClearCommand extends Command
         };
 
         $this->line('  • Run: php artisan ranetrace:status');
-        $this->line('  • Review: storage/logs/ranetrace-internal.log');
+        $this->line('  • Review: '.$this->displayPath(InternalLogger::channelPath()));
+    }
+
+    /**
+     * A path as a user reads it in a terminal: relative to the application's
+     * base path when it lies under it, whole otherwise.
+     */
+    protected function displayPath(string $path): string
+    {
+        $base = base_path().DIRECTORY_SEPARATOR;
+
+        return str_starts_with($path, $base) ? mb_substr($path, mb_strlen($base)) : $path;
     }
 
     /**
