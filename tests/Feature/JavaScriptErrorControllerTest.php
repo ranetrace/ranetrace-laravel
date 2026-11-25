@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Route;
@@ -552,5 +553,34 @@ test('an auth guard that throws costs the browser error its user id, never the e
 
     $logger->shouldHaveReceived('warning')->once()
         ->with('Ranetrace user resolver failed', ['exception' => 'Session store unreachable']);
+    $logger->shouldNotHaveReceived('error');
+});
+
+test('a user whose email accessor throws while email capture is on costs the browser error its user id, never the error', function (): void {
+    $logger = spyOnInternalLog();
+    config(['ranetrace.errors.capture_user_email' => true]);
+    $this->actingAs(new class(['id' => 7]) extends GenericUser
+    {
+        public function getAttribute(string $key): mixed
+        {
+            throw new RuntimeException('Email column unreadable');
+        }
+    });
+
+    $this->postJson(route('ranetrace.javascript-errors.store'), [
+        'message' => 'Test error',
+        'url' => 'https://example.com/',
+    ])->assertStatus(200)
+        ->assertExactJson(['success' => true, 'message' => 'Error received']);
+
+    Bus::assertDispatched(HandleJavaScriptErrorJob::class, function ($job): bool {
+        $data = $job->getErrorData();
+
+        return $data['user_id'] === null
+            && $data['message'] === 'Test error';
+    });
+
+    $logger->shouldHaveReceived('warning')->once()
+        ->with('Ranetrace user resolver failed', ['exception' => 'Email column unreadable']);
     $logger->shouldNotHaveReceived('error');
 });
