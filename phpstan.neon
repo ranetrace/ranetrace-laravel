@@ -4,6 +4,7 @@ includes:
 parameters:
     paths:
         - src
+        - workbench/app
     level: 5
     # Some inline @phpstan-ignore hints are version-conditional: larastan narrows
     # the host framework's stubs differently across Laravel 12/13, so an ignore
