@@ -38,7 +38,8 @@
     // The conditional above this script is the enabled gate; the script re-reads
     // the flag because the framework-agnostic host has no such wrapper.
     'enabled' => true,
-    'sampleRate' => (float) config('ranetrace.javascript_errors.sample_rate', 1.0),
+    // Read as the relay reads it: a value that is no number is not a rate of zero.
+    'sampleRate' => \Ranetrace\Php\JavaScript\SampleRate::of(config('ranetrace.javascript_errors.sample_rate')),
     'captureConsoleErrors' => (bool) config('ranetrace.javascript_errors.capture_console_errors'),
     'maxBreadcrumbs' => (int) config('ranetrace.javascript_errors.max_breadcrumbs', 20),
     // Handed over as configured: `CaptureScript` reads it through the same

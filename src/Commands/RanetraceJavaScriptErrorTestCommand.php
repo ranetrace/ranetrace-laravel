@@ -11,6 +11,8 @@ use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
+use Ranetrace\Php\JavaScript\IgnoredErrors;
+use Ranetrace\Php\JavaScript\SampleRate;
 
 class RanetraceJavaScriptErrorTestCommand extends Command
 {
@@ -37,12 +39,12 @@ class RanetraceJavaScriptErrorTestCommand extends Command
             ['Setting', 'Value'],
             [
                 ['Enabled', config('ranetrace.javascript_errors.enabled') ? '✅ Yes' : '❌ No'],
-                ['Sample rate', config('ranetrace.javascript_errors.sample_rate', 1.0) * 100 .'%'],
+                ['Sample rate', SampleRate::of(config('ranetrace.javascript_errors.sample_rate')) * 100 .'%'],
                 ['Queue enabled', config('ranetrace.javascript_errors.queue', true) ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.javascript_errors')],
                 ['Max breadcrumbs', config('ranetrace.javascript_errors.max_breadcrumbs', 20)],
                 ['Capture console errors', config('ranetrace.javascript_errors.capture_console_errors') ? '✅ Yes' : '❌ No'],
-                ['Ignored errors', count(config('ranetrace.javascript_errors.ignored_errors', [])).' pattern(s)'],
+                ['Ignored errors', count(IgnoredErrors::patterns(config('ranetrace.javascript_errors.ignored_errors'))).' pattern(s)'],
             ]
         );
 

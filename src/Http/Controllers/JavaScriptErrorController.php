@@ -16,6 +16,7 @@ use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
 use Ranetrace\Php\JavaScript\IgnoredErrors;
+use Ranetrace\Php\JavaScript\SampleRate;
 use Throwable;
 
 /**
@@ -30,10 +31,11 @@ use Throwable;
  * No draw against `javascript_errors.sample_rate` is made here. The browser
  * script draws before it sends a report, so what arrives is the share the
  * rate asked for already, and a second draw here would keep the square of the
- * rate. A rate of zero or less is the one value honoured here too: it asks
- * for no JavaScript errors at all, and the script is not the only thing that
- * posts here. A page from a cache carries the rate it was rendered with, and
- * a bot or the application's own code can post straight to this route.
+ * rate. A rate of zero, as the core's `SampleRate` reads it, is the one value
+ * honoured here too: it asks for no JavaScript errors at all, and the script
+ * is not the only thing that posts here. A page from a cache carries the rate
+ * it was rendered with, and a bot or the application's own code can post
+ * straight to this route.
  */
 class JavaScriptErrorController extends Controller
 {
@@ -139,9 +141,7 @@ class JavaScriptErrorController extends Controller
             ], 200);
         }
 
-        $sampleRate = config('ranetrace.javascript_errors.sample_rate', 1.0);
-
-        if (is_numeric($sampleRate) && (float) $sampleRate <= 0.0) {
+        if (SampleRate::isOff(config('ranetrace.javascript_errors.sample_rate'))) {
             return response()->json([
                 'success' => true,
                 'message' => 'Error sampled out',

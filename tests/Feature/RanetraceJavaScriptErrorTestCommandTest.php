@@ -92,3 +92,19 @@ test('ranetrace:test-javascript-errors dispatches nothing when JavaScript error 
 
     Bus::assertNotDispatched(HandleJavaScriptErrorJob::class);
 });
+
+/**
+ * A published config can hold a rate that is no number and a list that is no
+ * list. The command prints both as capture reads them, and does not stop on
+ * them.
+ */
+test('ranetrace:test-javascript-errors prints a sample rate and an ignore list that are not what they should be as capture reads them', function (): void {
+    Config::set('ranetrace.javascript_errors.sample_rate', '');
+    Config::set('ranetrace.javascript_errors.ignored_errors', false);
+
+    $this->artisan('ranetrace:test-javascript-errors')
+        ->expectsOutputToContain('100%')
+        ->expectsOutputToContain(count(Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS).' pattern(s)');
+
+    Bus::assertDispatched(HandleJavaScriptErrorJob::class);
+});

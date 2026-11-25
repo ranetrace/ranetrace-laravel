@@ -131,6 +131,25 @@ test('an ignored errors entry that is not a non-empty string never reaches the s
         ->toBe(['Only this one']);
 });
 
+/**
+ * `RANETRACE_JAVASCRIPT_ERRORS_SAMPLE_RATE=` left empty arrives as an empty
+ * string. Cast to a float it is zero, and the script then sends nothing while
+ * the route, which reads the same value, would take every report.
+ */
+test('the script is handed the sample rate as the route reads it', function (mixed $configured, float $rate): void {
+    config(['ranetrace.javascript_errors.sample_rate' => $configured]);
+
+    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['sampleRate'])->toBe($rate);
+})->with([
+    'an empty string' => ['', 1.0],
+    'null' => [null, 1.0],
+    'a word' => ['half', 1.0],
+    'a numeric string' => ['0.25', 0.25],
+    'zero, the off switch' => [0, 0.0],
+    'below zero' => [-1, 0.0],
+    'above one' => [3, 1.0],
+]);
+
 test('an ignored errors value that is not a list gives the script the built-in patterns', function (mixed $configured): void {
     config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
 
