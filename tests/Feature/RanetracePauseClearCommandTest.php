@@ -80,16 +80,36 @@ test('--feature ends with the troubleshooting tip for the pause reason', functio
     'an unknown reason' => ['418', 'Check ranetrace_internal logs for more details'],
 ]);
 
-test('--feature points at the configured internal log, relative to the base path when it lies under it', function (string $path, string $printed): void {
-    config(['logging.channels.ranetrace_internal.path' => $path]);
+/**
+ * The internal channel writes a file per day, with the date in its name, so
+ * the path the channel is configured with is not a file anyone can open.
+ */
+test('--feature points at the file the internal log writes today', function (Closure $channelPath, Closure $printed): void {
+    config(['logging.channels.ranetrace_internal.path' => $channelPath()]);
     app(RanetracePauseManager::class)->setFeaturePause('errors', 900, '429');
 
     $this->artisan('ranetrace:pause-clear', ['--feature' => 'errors'])
         ->expectsConfirmation("Clear pause for 'errors' and resume processing?", 'yes')
-        ->expectsOutput("  • Review: {$printed}")
+        ->expectsOutput('  • Review: '.$printed())
         ->assertSuccessful();
 })->with([
-    'the default path' => [fn (): string => base_path('storage/logs/ranetrace-internal.log'), 'storage/logs/ranetrace-internal.log'],
-    'under the base path' => [fn (): string => base_path('storage/logs/custom-internal.log'), 'storage/logs/custom-internal.log'],
-    'outside the base path' => ['/var/log/ranetrace/internal.log', '/var/log/ranetrace/internal.log'],
+    'storage inside the application, as on a default install: relative to it' => [
+        fn (): string => base_path('storage/logs/ranetrace-internal.log'),
+        fn (): string => 'storage/logs/ranetrace-internal-'.date('Y-m-d').'.log',
+    ],
+    'storage outside the application: the whole path' => [
+        fn (): string => '/var/data/app/logs/ranetrace-internal.log',
+        fn (): string => '/var/data/app/logs/ranetrace-internal-'.date('Y-m-d').'.log',
+    ],
 ]);
+
+test('--feature says there is no internal log to review when internal logging is off', function (): void {
+    config(['ranetrace.internal_logging.enabled' => false]);
+    app(RanetracePauseManager::class)->setFeaturePause('errors', 900, '429');
+
+    $this->artisan('ranetrace:pause-clear', ['--feature' => 'errors'])
+        ->expectsConfirmation("Clear pause for 'errors' and resume processing?", 'yes')
+        ->expectsOutput('  • Turn internal logging on to have a log to review')
+        ->doesntExpectOutputToContain('Review:')
+        ->assertSuccessful();
+});

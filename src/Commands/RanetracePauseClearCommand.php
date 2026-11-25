@@ -206,7 +206,14 @@ class RanetracePauseClearCommand extends Command
         };
 
         $this->line('  • Run: php artisan ranetrace:status');
-        $this->line('  • Review: '.$this->displayPath(InternalLogger::channelPath()));
+
+        // Today's file and not the channel's configured path: the channel
+        // writes a file per day, with the date in its name.
+        $logFile = InternalLogger::todaysFile();
+
+        $this->line($logFile === ''
+            ? '  • Turn internal logging on to have a log to review'
+            : '  • Review: '.$this->displayPath($logFile));
     }
 
     /**
