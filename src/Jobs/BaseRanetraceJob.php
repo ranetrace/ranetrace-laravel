@@ -148,18 +148,22 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * Hold a captured item to the per-item byte budget.
      *
      * Values arriving here have already been scrubbed, so shrinking them cannot
-     * expose a secret past a redaction. An error item first sheds frame
-     * sources, frames and previous exceptions through {@see ErrorItemShedder},
-     * and is kept as soon as it fits; its `frames` and `previous` are then
-     * exempt from the cut below. Oversize free-form strings are cut next, then
-     * oversize sub-arrays replaced wholesale (truncating a structure mid-way
-     * yields invalid JSON). An item that is somehow still
-     * over budget after both is dropped outright: losing one item beats losing
-     * the batch it would have poisoned.
+     * expose a secret past a redaction. An error item first has every
+     * top-level string over the per-field budget cut to it, and is kept when
+     * that makes it fit: free-form text such as the `trace`, which repeats
+     * what the structured frames carry, is cheaper to lose than a frame. Still
+     * over, it sheds frame sources, frames and previous exceptions through
+     * {@see ErrorItemShedder}, and is kept as soon as it fits; its `frames` and
+     * `previous` are exempt from the cut below. Oversize free-form strings are
+     * cut next (an error item's already are), then oversize sub-arrays
+     * replaced wholesale (truncating a structure mid-way yields invalid JSON).
+     * An item that is somehow still over budget after both is dropped
+     * outright: losing one item beats losing the batch it would have poisoned.
      *
      * An item JSON cannot encode is over every budget, never zero bytes, so it
-     * takes the same path: an unencodable array field gets the `_truncated`
-     * marker from {@see PayloadSizer::capBytes()}, and an item that still
+     * takes the same path, past both early returns of an error item: an
+     * unencodable array field gets the `_truncated` marker from
+     * {@see PayloadSizer::capBytes()}, and an item that still
      * cannot be encoded after that is dropped. Kept, it would fail the encode
      * of the batch it is sent in. Ported from `ranetrace/ranetrace-php`'s
      * `ItemByteBudget::cap()`, whose semantics this must not drift from.
@@ -179,6 +183,18 @@ abstract class BaseRanetraceJob implements ShouldQueue
         $isError = $this->shedsErrorFrames();
 
         if ($isError) {
+            $payload = array_map(static fn (mixed $value): mixed => is_string($value) ? self::cutString($value) : $value, $payload);
+            $cutBytes = self::encodedBytes($payload);
+
+            if ($encodable && $cutBytes !== null && $cutBytes <= self::MAX_ITEM_BYTES) {
+                InternalLogger::warning('Captured item exceeded the per-item byte budget and was shrunk', [
+                    'type' => static::class,
+                    'max_bytes' => self::MAX_ITEM_BYTES,
+                ]);
+
+                return $payload;
+            }
+
             $payload = ErrorItemShedder::shed($payload, self::MAX_ITEM_BYTES);
             $shedBytes = self::encodedBytes($payload);
 
@@ -197,8 +213,8 @@ abstract class BaseRanetraceJob implements ShouldQueue
                 continue;
             }
 
-            if (is_string($value) && mb_strlen($value, '8bit') > self::MAX_ITEM_FIELD_BYTES) {
-                $payload[$key] = mb_strcut($value, 0, self::MAX_ITEM_FIELD_BYTES).'... (truncated)';
+            if (is_string($value)) {
+                $payload[$key] = self::cutString($value);
 
                 continue;
             }
@@ -259,6 +275,19 @@ abstract class BaseRanetraceJob implements ShouldQueue
     protected function assignQueue(): void
     {
         $this->onQueue(BatchConfig::featureQueueName($this->getConfigPath()));
+    }
+
+    /**
+     * The string cut to {@see MAX_ITEM_FIELD_BYTES} bytes and suffixed when it
+     * is longer, otherwise unchanged.
+     */
+    private static function cutString(string $value): string
+    {
+        if (mb_strlen($value, '8bit') <= self::MAX_ITEM_FIELD_BYTES) {
+            return $value;
+        }
+
+        return mb_strcut($value, 0, self::MAX_ITEM_FIELD_BYTES).'... (truncated)';
     }
 
     /**

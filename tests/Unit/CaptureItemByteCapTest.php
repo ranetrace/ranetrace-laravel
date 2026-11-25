@@ -157,7 +157,7 @@ test('an item still unencodable after the shrink pass is dropped and logged, nev
  *
  * @return array<string, mixed>
  */
-function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $trace = 'trace'): array
+function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $trace = 'trace', string $message = 'Call to a member function diffInSeconds() on string'): array
 {
     $source = ['start_line' => 1, 'lines' => array_fill(0, 11, str_repeat('s', $lineLength))];
     $frames = fn (): array => array_map(fn (int $index): array => [
@@ -173,7 +173,7 @@ function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $tr
 
     return [
         'id' => '8b3e6d14-2c7a-4f95-b0d1-6e4a9c2f7b38',
-        'message' => 'Call to a member function diffInSeconds() on string',
+        'message' => $message,
         'file' => 'storage/framework/views/abc.php',
         'line' => 4,
         'type' => 'Illuminate\View\ViewException',
@@ -253,18 +253,36 @@ test('an over-budget error sheds its frames rather than cutting them to a _trunc
 });
 
 test('frames and previous are never cut to a marker even when another field keeps the item over budget', function (): void {
-    // The trace stays over budget after every frame is shed, so the generic
-    // cut runs; it must pass over frames and previous.
-    $item = errorItemWithFrames(1_000, trace: str_repeat('t', 200_000));
+    // The headers stay over budget after the strings are cut and every frame
+    // is shed, so the generic cut runs; it must pass over frames and previous.
+    $item = [...errorItemWithFrames(1_000, trace: str_repeat('t', 200_000)), 'headers' => ['blob' => str_repeat('h', 200_000)]];
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
     $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
 
     expect($buffered['trace'])->toEndWith('... (truncated)')
+        ->and($buffered['headers'])->toHaveKey('_truncated')
         ->and($buffered['frames'])->toBeList()
         ->and($buffered['frames'])->not->toHaveKey('_truncated')
         ->and($buffered['previous'] ?? [])->not->toHaveKey('_truncated');
+});
+
+test('an error over budget because of its long strings has them cut and keeps every frame and source', function (): void {
+    $item = errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000));
+
+    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(BaseRanetraceJob::MAX_ITEM_BYTES);
+
+    (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
+
+    $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
+
+    expect($buffered['message'])->toBe(mb_strcut($item['message'], 0, 8_192).'... (truncated)')
+        ->and($buffered['trace'])->toBe(str_repeat('t', 8_192).'... (truncated)')
+        ->and($buffered['frames'])->toBe($item['frames'])
+        ->and($buffered['frames_omitted'])->toBe($item['frames_omitted'])
+        ->and($buffered['previous'])->toBe($item['previous'])
+        ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(BaseRanetraceJob::MAX_ITEM_BYTES);
 });
 
 test('an over-budget error is shrunk exactly as the php sdk shrinks it', function (array $item): void {
@@ -275,5 +293,7 @@ test('an over-budget error is shrunk exactly as the php sdk shrinks it', functio
 })->with([
     'sources shed' => fn (): array => errorItemWithFrames(150),
     'frames shed' => fn (): array => errorItemWithFrames(2_000, previousCount: 5),
-    'frames shed and trace cut' => fn (): array => errorItemWithFrames(1_000, trace: str_repeat('t', 200_000)),
+    'trace cut and sources shed' => fn (): array => errorItemWithFrames(1_000, trace: str_repeat('t', 200_000)),
+    'strings cut, every frame kept' => fn (): array => errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000)),
+    'strings cut and sources shed' => fn (): array => errorItemWithFrames(10, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000)),
 ]);
