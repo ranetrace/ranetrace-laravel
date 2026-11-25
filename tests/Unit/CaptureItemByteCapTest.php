@@ -241,21 +241,22 @@ test('an over-budget error sheds its frames rather than cutting them to a _trunc
 test('frames and previous are never cut to a marker even when another field keeps the item over budget', function (): void {
     // The headers stay over budget after the strings are cut and every frame
     // is shed, so the generic cut runs; it must pass over frames and previous.
-    $item = [...errorItemWithFrames(1_000, trace: str_repeat('t', 200_000)), 'headers' => ['blob' => str_repeat('h', 200_000)]];
+    $item = [...errorItemWithFrames(1_000), 'headers' => ['blob' => str_repeat('h', 200_000)]];
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
     $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
 
-    expect($buffered['trace'])->toEndWith('... (truncated)')
-        ->and($buffered['headers'])->toHaveKey('_truncated')
+    expect($buffered['headers'])->toHaveKey('_truncated')
         ->and($buffered['frames'])->toBeList()
         ->and($buffered['frames'])->not->toHaveKey('_truncated')
         ->and($buffered['previous'] ?? [])->not->toHaveKey('_truncated');
 });
 
-test('an error over budget because of its long strings has them cut and keeps every frame and source', function (): void {
-    $item = errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000));
+test('an error over budget because of its long message has it cut and keeps every frame and source', function (): void {
+    // The sizes the error builder can produce: a message of 10,000 characters
+    // and a trace of 5,000, which is under the field budget and stays whole.
+    $item = errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 5_000), message: str_repeat('→', 10_000));
 
     expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(ItemByteBudget::MAX_ITEM_BYTES);
 
@@ -264,7 +265,7 @@ test('an error over budget because of its long strings has them cut and keeps ev
     $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
 
     expect($buffered['message'])->toBe(mb_strcut($item['message'], 0, 8_192).'... (truncated)')
-        ->and($buffered['trace'])->toBe(str_repeat('t', 8_192).'... (truncated)')
+        ->and($buffered['trace'])->toBe($item['trace'])
         ->and($buffered['frames'])->toBe($item['frames'])
         ->and($buffered['frames_omitted'])->toBe($item['frames_omitted'])
         ->and($buffered['previous'])->toBe($item['previous'])
