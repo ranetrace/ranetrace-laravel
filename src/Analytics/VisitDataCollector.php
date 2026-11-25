@@ -9,6 +9,7 @@ use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\Support\BrowserIdentity;
 use Ranetrace\Php\Support\DeviceType;
+use Ranetrace\Php\Support\StringLimit;
 use Ranetrace\Php\Support\Utf8;
 
 /**
@@ -137,7 +138,7 @@ class VisitDataCollector
      */
     protected static function cut(mixed $value, int $maxLength): mixed
     {
-        return is_string($value) ? mb_substr($value, 0, $maxLength) : $value;
+        return is_string($value) ? StringLimit::cut($value, $maxLength) : $value;
     }
 
     /**
@@ -152,7 +153,7 @@ class VisitDataCollector
     {
         $value = $request->query($key);
 
-        return is_string($value) ? mb_substr(Utf8::repair($value), 0, self::MAX_UTM_LENGTH) : null;
+        return is_string($value) ? StringLimit::cut(Utf8::repair($value), self::MAX_UTM_LENGTH) : null;
     }
 
     /**

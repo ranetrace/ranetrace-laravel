@@ -3,10 +3,13 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
-use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
+use Ranetrace\Laravel\Jobs\HandleEventJob;
+use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
+use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Php\Support\ItemByteBudget;
 use Ranetrace\Php\Support\PayloadSizer;
 
 /*
@@ -59,7 +62,7 @@ test('an oversize free-form field is cut so the item stays within the budget', f
     $item = bufferedLogItem($buffer);
 
     expect(mb_strlen((string) json_encode($item), '8bit'))
-        ->toBeLessThanOrEqual(BaseRanetraceJob::MAX_ITEM_BYTES)
+        ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
         ->and($item['message'])->toEndWith('... (truncated)')
         ->and($item['level'])->toBe('error');
 });
@@ -76,7 +79,7 @@ test('an oversize sub-array is replaced wholesale rather than cut mid-structure'
     $item = bufferedLogItem($buffer);
 
     expect(mb_strlen((string) json_encode($item), '8bit'))
-        ->toBeLessThanOrEqual(BaseRanetraceJob::MAX_ITEM_BYTES)
+        ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
         ->and($item['context'])->toHaveKey('_truncated');
 });
 
@@ -115,7 +118,7 @@ test('the drop is recorded on the internal channel, distinctly from a shrink', f
 
     $logger->shouldHaveReceived('warning')->withArgs(
         fn (string $message, array $context): bool => str_contains($message, 'dropped')
-            && ($context['type'] ?? null) === HandleErrorJob::class
+            && ($context['type'] ?? null) === 'errors'
     );
 });
 
@@ -147,7 +150,7 @@ test('an item still unencodable after the shrink pass is dropped and logged, nev
 
     $logger->shouldHaveReceived('warning')->withArgs(
         fn (string $message, array $context): bool => $message === 'Captured item could not be encoded as JSON and was dropped'
-            && ($context['type'] ?? null) === HandleErrorJob::class
+            && ($context['type'] ?? null) === 'errors'
     );
 });
 
@@ -207,23 +210,6 @@ function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $tr
     ];
 }
 
-/**
- * The same item held to the budget by `ranetrace/ranetrace-php`, which this
- * job's budget is a port of.
- *
- * @param  array<string, mixed>  $item
- * @return array<string, mixed>|null
- */
-function coreCappedErrorItem(array $item): ?array
-{
-    $config = new Ranetrace\Php\Config([
-        'buffer_path' => sys_get_temp_dir().'/ranetrace-laravel-tests-core-budget',
-        'internal_logging' => ['enabled' => false],
-    ]);
-
-    return (new Ranetrace\Php\Support\ItemByteBudget(new Ranetrace\Php\Support\InternalLogger($config)))->cap('errors', $item);
-}
-
 test('an error item within the budget keeps its frames, frames_omitted and previous', function (): void {
     $item = errorItemWithFrames(10);
 
@@ -239,13 +225,13 @@ test('an error item within the budget keeps its frames, frames_omitted and previ
 test('an over-budget error sheds its frames rather than cutting them to a _truncated marker', function (): void {
     $item = errorItemWithFrames(1_000);
 
-    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(BaseRanetraceJob::MAX_ITEM_BYTES);
+    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(ItemByteBudget::MAX_ITEM_BYTES);
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
     $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
 
-    expect(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(BaseRanetraceJob::MAX_ITEM_BYTES)
+    expect(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
         ->and($buffered['frames'])->toBeList()
         ->and($buffered['frames'][0])->toHaveKeys(['index', 'file', 'line', 'source'])
         ->and((string) json_encode($buffered['frames']))->not->toContain('_truncated')
@@ -271,7 +257,7 @@ test('frames and previous are never cut to a marker even when another field keep
 test('an error over budget because of its long strings has them cut and keeps every frame and source', function (): void {
     $item = errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000));
 
-    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(BaseRanetraceJob::MAX_ITEM_BYTES);
+    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(ItemByteBudget::MAX_ITEM_BYTES);
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
@@ -282,18 +268,43 @@ test('an error over budget because of its long strings has them cut and keeps ev
         ->and($buffered['frames'])->toBe($item['frames'])
         ->and($buffered['frames_omitted'])->toBe($item['frames_omitted'])
         ->and($buffered['previous'])->toBe($item['previous'])
-        ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(BaseRanetraceJob::MAX_ITEM_BYTES);
+        ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES);
 });
 
-test('an over-budget error is shrunk exactly as the php sdk shrinks it', function (array $item): void {
-    (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
+test('each capture job holds its item to the budget under its own buffer type, and only the error job takes the error path', function (string $jobClass, string $type, string $stringKey, string $arrayKey): void {
+    // The long string alone puts the item over budget. The error path cuts the
+    // strings first and stops there once the item fits; every other type also
+    // replaces an array field over the per-field budget.
+    $array = ['blob' => str_repeat('b', 55_000)];
+    $logger = spyOnInternalLog();
 
-    expect(Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'])
-        ->toBe(coreCappedErrorItem($item));
+    (new $jobClass([$stringKey => str_repeat('a', 20_000), $arrayKey => $array]))->handle(new RanetraceBatchBuffer);
+
+    $buffered = Cache::store('array')->get("ranetrace:buffer:{$type}")[0]['data'];
+
+    expect($buffered[$stringKey])->toEndWith('... (truncated)')
+        ->and($buffered[$arrayKey] === $array)->toBe($type === 'errors')
+        ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES);
+
+    $logger->shouldHaveReceived('warning')->withArgs(
+        fn (string $message, array $context): bool => $message === 'Captured item exceeded the per-item byte budget and was shrunk'
+            && ($context['type'] ?? null) === $type
+    );
 })->with([
-    'sources shed' => fn (): array => errorItemWithFrames(150),
-    'frames shed' => fn (): array => errorItemWithFrames(2_000, previousCount: 5),
-    'trace cut and sources shed' => fn (): array => errorItemWithFrames(1_000, trace: str_repeat('t', 200_000)),
-    'strings cut, every frame kept' => fn (): array => errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000)),
-    'strings cut and sources shed' => fn (): array => errorItemWithFrames(10, trace: str_repeat('t', 20_000), message: str_repeat('→', 10_000)),
+    'errors' => [HandleErrorJob::class, 'errors', 'message', 'headers'],
+    'events' => [HandleEventJob::class, 'events', 'url', 'properties'],
+    'logs' => [HandleLogJob::class, 'logs', 'message', 'context'],
+    'javascript errors' => [HandleJavaScriptErrorJob::class, 'javascript_errors', 'message', 'context'],
+    'page visits' => [HandlePageVisitJob::class, 'page_visits', 'path', 'human_probability_reasons'],
 ]);
+
+test('a shrunk log item is recorded on the internal channel under the logs buffer type', function (): void {
+    $logger = spyOnInternalLog();
+
+    (new HandleLogJob(['level' => 'error', 'message' => str_repeat('a', 200_000)]))->handle(new RanetraceBatchBuffer);
+
+    $logger->shouldHaveReceived('warning')->with(
+        'Captured item exceeded the per-item byte budget and was shrunk',
+        ['type' => 'logs', 'max_bytes' => ItemByteBudget::MAX_ITEM_BYTES],
+    );
+});

@@ -27,7 +27,12 @@ class HandleLogJob extends BaseRanetraceJob
         $payload = $this->filterPayload($this->logData);
 
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, 'logs', $payload);
+        $this->bufferOrRelease($buffer, $this->bufferType(), $payload);
+    }
+
+    protected function bufferType(): string
+    {
+        return 'logs';
     }
 
     protected function getConfigPath(): string

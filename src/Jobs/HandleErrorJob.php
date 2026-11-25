@@ -17,7 +17,7 @@ class HandleErrorJob extends BaseRanetraceJob
     public function handle(RanetraceBatchBuffer $buffer): void
     {
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, 'errors', $this->bufferedItem());
+        $this->bufferOrRelease($buffer, $this->bufferType(), $this->bufferedItem());
     }
 
     /**
@@ -31,6 +31,11 @@ class HandleErrorJob extends BaseRanetraceJob
     public function bufferedItem(): ?array
     {
         return $this->filterPayload($this->errorData);
+    }
+
+    protected function bufferType(): string
+    {
+        return 'errors';
     }
 
     protected function getConfigPath(): string
@@ -69,10 +74,5 @@ class HandleErrorJob extends BaseRanetraceJob
             'frames_omitted',
             'previous',
         ];
-    }
-
-    protected function shedsErrorFrames(): bool
-    {
-        return true;
     }
 }

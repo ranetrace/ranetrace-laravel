@@ -27,7 +27,12 @@ class HandleJavaScriptErrorJob extends BaseRanetraceJob
         $payload = $this->filterPayload($this->errorData);
 
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, 'javascript_errors', $payload);
+        $this->bufferOrRelease($buffer, $this->bufferType(), $payload);
+    }
+
+    protected function bufferType(): string
+    {
+        return 'javascript_errors';
     }
 
     protected function getConfigPath(): string

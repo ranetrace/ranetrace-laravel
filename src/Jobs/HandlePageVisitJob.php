@@ -80,7 +80,12 @@ class HandlePageVisitJob extends BaseRanetraceJob
         $payload = $this->filterPayload($visitData);
 
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, 'page_visits', $payload);
+        $this->bufferOrRelease($buffer, $this->bufferType(), $payload);
+    }
+
+    protected function bufferType(): string
+    {
+        return 'page_visits';
     }
 
     protected function getConfigPath(): string
