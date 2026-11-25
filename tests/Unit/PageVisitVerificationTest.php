@@ -9,11 +9,12 @@ use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\VisitVerificationMark;
 
-/**
+/*
  * The delayed page visit job resolves `verified_human` by reading the mark the
  * beacon endpoint left for its view token. These tests run the job directly and
  * inspect what actually reached the buffer, which is what will reach the wire.
  */
+
 /**
  * Run the job and return the single payload it buffered.
  *

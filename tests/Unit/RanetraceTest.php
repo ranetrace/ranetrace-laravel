@@ -253,7 +253,6 @@ test('two errors reported alike in every field each carry their own uuid', funct
 });
 
 test('an error job that runs twice buffers the error with the id its capture made both times', function (): void {
-
     (new Ranetrace)->report(new RuntimeException('boom'));
 
     $job = Queue::pushed(HandleErrorJob::class)->first();

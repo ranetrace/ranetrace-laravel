@@ -11,7 +11,7 @@ use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Tests\Contract\ContractFields;
 use Ranetrace\Php\Contract\WireContract;
 
-/**
+/*
  * The capture jobs' allow-lists are the last gate before an item is buffered:
  * `filterPayload()` keeps only the keys `getAllowedKeys()` names, so a key the
  * endpoint does not declare cannot reach the wire, and a key the endpoint
@@ -24,6 +24,7 @@ use Ranetrace\Php\Contract\WireContract;
  * which both SDKs and the backend read, so this suite compares against one
  * description of the wire rather than a second transcription of it.
  */
+
 /**
  * The buffer type string a capture job writes under, discovered by running it
  * rather than transcribed from the class.

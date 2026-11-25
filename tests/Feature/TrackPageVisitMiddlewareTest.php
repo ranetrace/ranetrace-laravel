@@ -12,7 +12,6 @@ use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 
 test('it tracks page visits for normal requests', function (): void {
     Bus::fake();
-    Cache::flush(); // Clear cache to ensure throttle doesn't interfere
 
     $response = $this->withHeaders([
         'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/91.0',
@@ -69,7 +68,6 @@ test('it respects excluded paths configuration', function (): void {
 
 test('it excludes the default paths when a published config omits the key', function (): void {
     Bus::fake();
-    Cache::flush();
 
     Route::get('/admin/dashboard', fn () => response('OK'))
         ->middleware(['web', TrackPageVisit::class]);
@@ -89,7 +87,6 @@ test('it excludes the default paths when a published config omits the key', func
 
 test('it excludes a path whose first segment arrives percent-encoded', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A real route is needed: without one the request 404s during routing and
     // never reaches the middleware, which would pass this test for the wrong
@@ -110,7 +107,6 @@ test('it excludes a path whose first segment arrives percent-encoded', function 
 
 test('it tracks allowed paths', function (): void {
     Bus::fake();
-    Cache::flush();
 
     config(['ranetrace.website_analytics.excluded_paths' => ['admin']]);
 
@@ -145,7 +141,6 @@ test('it filters suspicious user agents', function (): void {
 
 test('it includes human probability score', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders([
         'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/91.0',
@@ -161,7 +156,6 @@ test('it includes human probability score', function (): void {
 
 test('it throttles duplicate visits', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $headers = humanBrowserHeaders();
 
@@ -176,7 +170,6 @@ test('it throttles duplicate visits', function (): void {
 
 test('it captures two devices behind one IP on the same path within the window', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // An office or a carrier NAT puts many people behind one address. Keying
     // the throttle on IP + path alone counted all of them as one visitor.
@@ -205,7 +198,6 @@ test('it captures two devices behind one IP on the same path within the window',
 
 test('it throttles encoded variants of one path into a single bucket', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $headers = humanBrowserHeaders();
 
@@ -224,7 +216,6 @@ test('it throttles encoded variants of one path into a single bucket', function 
 
 test('it keeps throttling across a minute boundary within the throttle window', function (): void {
     Bus::fake();
-    Cache::flush();
     config(['ranetrace.website_analytics.throttle_seconds' => 120]);
 
     $headers = humanBrowserHeaders();
@@ -272,7 +263,6 @@ test('it skips internal requests', function (): void {
 
 test('it filters requests without Accept-Language header', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Create a request without Accept-Language
     $request = Illuminate\Http\Request::create('/', 'GET');
@@ -295,7 +285,6 @@ test('it filters requests without Accept-Language header', function (): void {
 
 test('it filters requests with generic Accept header', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders([
         'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
@@ -308,7 +297,6 @@ test('it filters requests with generic Accept header', function (): void {
 
 test('it tracks requests with proper browser headers', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders(humanBrowserHeaders() + ['Accept-Encoding' => 'gzip, deflate, br'])->get('/');
 
@@ -317,7 +305,6 @@ test('it tracks requests with proper browser headers', function (): void {
 
 test('it ignores a misconfigured request_filter that does not implement RequestFilter', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A class that exists but does NOT implement the RequestFilter contract.
     config(['ranetrace.website_analytics.request_filter' => stdClass::class]);
@@ -331,7 +318,6 @@ test('it ignores a misconfigured request_filter that does not implement RequestF
 
 test('the middleware never lets a capture failure 500 the request (failure isolation)', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A valid RequestFilter whose shouldSkip() throws mid-capture, simulating an
     // unexpected fault inside captureVisit().
@@ -351,7 +337,6 @@ test('the middleware never lets a capture failure 500 the request (failure isola
 
 test('the buffered visit payload strips the raw ip and user agent (T4)', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders([
         'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
@@ -408,7 +393,6 @@ test('it filters headless browser user agents', function (): void {
 
 test('it rejects a modern Chrome user agent that sends no client hint headers', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A current Chrome user agent with none of the Sec-Fetch / Sec-CH-UA headers
     // a real Chromium build always sends, the hallmark of a spoofed HTTP client.
@@ -419,7 +403,6 @@ test('it rejects a modern Chrome user agent that sends no client hint headers', 
 
 test('it rejects a modern Edge user agent that sends no client hint headers', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Chromium-based Edge reports both `Chrome/` and `Edg/`, so it is covered by
     // the same rule; the config comment promises Chrome and Edge alike.
@@ -430,7 +413,6 @@ test('it rejects a modern Edge user agent that sends no client hint headers', fu
 
 test('it tracks a modern Chrome user agent that sends client hint headers', function (): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders(browserHeadersWithUserAgent(chromeUserAgent(120)) + [
         'Sec-Fetch-Site' => 'none',
@@ -444,7 +426,6 @@ test('it tracks a modern Chrome user agent that sends client hint headers', func
 
 test('a single client hint header is enough to clear the check', function (string $header): void {
     Bus::fake();
-    Cache::flush();
 
     // Any one of the four proves the request came from something that speaks
     // fetch metadata. A proxy that forwards only part of the set must not cost a
@@ -457,7 +438,6 @@ test('a single client hint header is enough to clear the check', function (strin
 
 test('it tracks a Firefox user agent that never sends client hints', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Firefox emits no Sec-CH-UA at all. The check is scoped to Chromium
     // precisely so browsers like this are never touched by it.
@@ -470,7 +450,6 @@ test('it tracks a Firefox user agent that never sends client hints', function ()
 
 test('the version floor is inclusive', function (int $version, bool $tracked): void {
     Bus::fake();
-    Cache::flush();
 
     $this->withHeaders(browserHeadersWithUserAgent(chromeUserAgent($version)))->get('/');
 
@@ -484,7 +463,6 @@ test('the version floor is inclusive', function (int $version, bool $tracked): v
 
 test('the modern browser version floor is read from config', function (): void {
     Bus::fake();
-    Cache::flush();
     config(['ranetrace.website_analytics.bot_detection.modern_browser_min_version' => 999]);
 
     $this->withHeaders(browserHeadersWithUserAgent(chromeUserAgent(120)))->get('/');
@@ -494,7 +472,6 @@ test('the modern browser version floor is read from config', function (): void {
 
 test('the client hint requirement can be disabled via config', function (): void {
     Bus::fake();
-    Cache::flush();
     config(['ranetrace.website_analytics.bot_detection.require_client_hints' => false]);
 
     $this->withHeaders(browserHeadersWithUserAgent(chromeUserAgent(120)))->get('/');
@@ -504,7 +481,6 @@ test('the client hint requirement can be disabled via config', function (): void
 
 test('it drops requests below the configured min_human_score', function (): void {
     Bus::fake();
-    Cache::flush();
     config(['ranetrace.website_analytics.min_human_score' => 99]);
 
     // A legitimate-looking browser request that scores well, but below an
@@ -516,7 +492,6 @@ test('it drops requests below the configured min_human_score', function (): void
 
 test('it tracks a request that clears a lowered min_human_score but not the default', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A user agent without the structure the scorer rewards: browser-shaped
     // enough to clear every other filter, but scoring under the default 70.
@@ -539,7 +514,6 @@ test('it tracks a request that clears a lowered min_human_score but not the defa
 
 test('it does not track non-GET requests even with human browser headers', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // A real browser form POST: everything except the verb looks human.
     captureThroughMiddleware('/contact', 'POST');
@@ -549,7 +523,6 @@ test('it does not track non-GET requests even with human browser headers', funct
 
 test('it does not track requests carrying the X-Livewire header', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Livewire 4 serves /livewire-{hash}/update, so no excluded_paths entry can
     // match it; the header is the only stable signal.
@@ -560,7 +533,6 @@ test('it does not track requests carrying the X-Livewire header', function (): v
 
 test('it does not track visits to the package dashboard', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Gate-denied (non-local env) still reaches the middleware, where capture
     // runs before $next(), so a 403 hit must not be counted either.
@@ -574,7 +546,6 @@ test('it does not track the dashboard when its path is customized', function ():
     $this->reloadApplication();
 
     Bus::fake();
-    Cache::flush();
     $this->app['env'] = 'local';
 
     $this->withHeaders(humanBrowserHeaders())->get('/telemetry')->assertOk();
@@ -584,7 +555,6 @@ test('it does not track the dashboard when its path is customized', function ():
 
 test('it skips the configured dashboard prefix even when no ranetrace route matched', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // Point the dashboard at a path served by an ordinary app route: the
     // secondary path check must still skip it.
@@ -598,7 +568,6 @@ test('it skips the configured dashboard prefix even when no ranetrace route matc
 
 test('the dashboard path check only applies on the configured dashboard domain', function (): void {
     Bus::fake();
-    Cache::flush();
 
     // With a dedicated dashboard domain, the same path on the app's own domain
     // is a legitimate page and must still be tracked.
@@ -614,7 +583,6 @@ test('the dashboard path check only applies on the configured dashboard domain',
 
 test('it does not track health check or framework machine paths', function (string $path): void {
     Bus::fake();
-    Cache::flush();
 
     captureThroughMiddleware($path);
 
@@ -627,7 +595,6 @@ test('it does not track health check or framework machine paths', function (stri
 
 test('a page outside the machine paths is tracked', function (): void {
     Bus::fake();
-    Cache::flush();
 
     captureThroughMiddleware('/some-marketing-page');
 
@@ -636,7 +603,6 @@ test('a page outside the machine paths is tracked', function (): void {
 
 test('with the beacon on, the visit is delayed and carries the view token unverified', function (): void {
     Bus::fake();
-    Cache::flush();
     $this->travelTo(Carbon::create(2026, 1, 1, 10, 0, 0));
 
     config([
@@ -677,7 +643,6 @@ test('with the beacon on, the visit is delayed and carries the view token unveri
 
 test('with the beacon off, the visit is dispatched without delay and carries no flag', function (): void {
     Bus::fake();
-    Cache::flush();
 
     config(['ranetrace.website_analytics.beacon.enabled' => false]);
 
@@ -696,7 +661,6 @@ test('with the beacon off, the visit is dispatched without delay and carries no 
 
 test('a sync visit carries no beacon token even with the beacon on', function (): void {
     Bus::fake();
-    Cache::flush();
 
     config([
         'ranetrace.website_analytics.beacon.enabled' => true,
@@ -723,7 +687,6 @@ test('a sync visit carries no beacon token even with the beacon on', function ()
 
 test('a visit on a connection that runs jobs at once carries no flag and no token even with the beacon on', function (string $driver): void {
     Bus::fake();
-    Cache::flush();
 
     config([
         'queue.connections.immediate' => ['driver' => $driver],
@@ -758,7 +721,6 @@ test('a visit on a connection that runs jobs at once carries no flag and no toke
 
 test('a queue route to a connection that runs jobs at once wins over a delaying default', function (): void {
     Bus::fake();
-    Cache::flush();
 
     config([
         'queue.default' => 'database',
@@ -792,7 +754,6 @@ test('a queue route to a connection that runs jobs at once wins over a delaying 
 );
 
 test('a failover connection that falls through to a target running jobs at once ships no flag', function (): void {
-    Cache::flush();
 
     // Laravel's stock failover is `database` then `deferred`. Here the first
     // target is down for real (the test database has no jobs table) and the
@@ -818,7 +779,6 @@ test('a failover connection that falls through to a target running jobs at once 
 
 test('a throttled repeat visit gets no token, because there is no visit to verify', function (): void {
     Bus::fake();
-    Cache::flush();
 
     config([
         'queue.default' => 'database',

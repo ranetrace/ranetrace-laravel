@@ -390,7 +390,6 @@ test('the single-item test commands say buffered, not queued, on a connection th
 
 test('with the queue on the single-item test commands say their item is queued, not sent, and point at ranetrace:test', function (string $command, string $feature, string $item): void {
     Queue::fake();
-    Config::set("ranetrace.{$feature}.enabled", true);
     Config::set("ranetrace.{$feature}.queue", true);
 
     [$exitCode, $output] = artisanRun($command);

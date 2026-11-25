@@ -2,14 +2,10 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 
 test('ranetrace:status prints a dashboard hint with the URL', function (): void {
-    Artisan::call('ranetrace:status');
-    $output = Artisan::output();
-
-    expect($output)
+    expect(statusOutput())
         ->toContain('Dashboard:')
         ->toContain(route('ranetrace.dashboard'));
 });
@@ -18,15 +14,11 @@ test('the dashboard hint is omitted when the dashboard is disabled', function ()
     // The route stays registered for this process, but the hint guards on config.
     Config::set('ranetrace.dashboard.enabled', false);
 
-    Artisan::call('ranetrace:status');
-
-    expect(Artisan::output())->not->toContain('Dashboard:');
+    expect(statusOutput())->not->toContain('Dashboard:');
 });
 
 test('the dashboard hint never appears in the --json payload', function (): void {
-    Artisan::call('ranetrace:status', ['--json' => true]);
-
-    expect(Artisan::output())->not->toContain('Dashboard:');
+    expect(statusOutput(['--json' => true]))->not->toContain('Dashboard:');
 });
 
 test('the production 403 is a simple forbidden page that leaks no setup instructions', function (): void {
