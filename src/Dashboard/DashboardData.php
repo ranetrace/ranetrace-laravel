@@ -98,6 +98,42 @@ class DashboardData
     ) {}
 
     /**
+     * A span of seconds as the diagnostics print it, such as "2m 5s", or
+     * "expired" for none left.
+     */
+    public static function formatDuration(int $seconds): string
+    {
+        if ($seconds <= 0) {
+            return 'expired';
+        }
+
+        $minutes = floor($seconds / 60);
+        $remainingSeconds = $seconds % 60;
+
+        if ($minutes > 0) {
+            return "{$minutes}m {$remainingSeconds}s";
+        }
+
+        return "{$seconds}s";
+    }
+
+    /**
+     * How long ago the API last accepted a heartbeat, such as "2m 5s ago",
+     * from `heartbeat.last_sent`. A stamp of now or later, from a clock set
+     * back, reads as "just now".
+     */
+    public static function describeLastHeartbeat(?int $lastSent): string
+    {
+        if ($lastSent === null) {
+            return 'No heartbeat sent yet';
+        }
+
+        $age = now()->timestamp - $lastSent;
+
+        return $age <= 0 ? 'just now' : self::formatDuration($age).' ago';
+    }
+
+    /**
      * Collect all status information.
      *
      * All cache/database reads degrade gracefully: the status surface is a
@@ -467,7 +503,7 @@ class DashboardData
     /**
      * Whole seconds remaining until a pause's ISO-8601 expiry timestamp, floored
      * at 0. Carbon 3's diffInSeconds() returns a float, so the result is cast to
-     * int: both the CLI's formatDuration() and the JSON `time_remaining_seconds`
+     * int: both formatDuration() and the JSON `time_remaining_seconds`
      * field require an integer (a float would TypeError under strict_types).
      */
     protected function remainingSecondsUntil(string $until): int

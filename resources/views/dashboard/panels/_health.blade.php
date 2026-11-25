@@ -1,6 +1,7 @@
 @php
     $healthy = $status['healthy'] ?? false;
     $checkedAt = $status['timestamp'] ?? null;
+    $lastHeartbeat = $status['heartbeat']['last_sent'] ?? null;
     $refresh = (int) ($refresh ?? 0);
     $env = $environment ?? [];
 @endphp
@@ -20,6 +21,7 @@
             @if ($checkedAt)
                 <span>Checked <b>{{ \Illuminate\Support\Carbon::parse($checkedAt)->diffForHumans() }}</b></span>
             @endif
+            <span>Last heartbeat <b>{{ \Ranetrace\Laravel\Dashboard\DashboardData::describeLastHeartbeat($lastHeartbeat) }}</b></span>
         </div>
     </div>
     <div class="rt-header__actions">

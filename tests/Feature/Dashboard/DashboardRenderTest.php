@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Ranetrace\Laravel\Dashboard\DashboardData;
+use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 
@@ -39,6 +41,31 @@ test('the dashboard links out to the hosted Ranetrace dashboard', function (): v
     expect($this->get('/ranetrace')->getContent())
         ->toContain('https://example.test/captured')
         ->toContain('View captured data');
+});
+
+test('the header says no heartbeat was sent yet while none was accepted', function (): void {
+    expect($this->get('/ranetrace')->assertOk()->getContent())
+        ->toContain('<span>Last heartbeat <b>No heartbeat sent yet</b></span>');
+});
+
+test('the header says how long ago the last heartbeat was accepted, in the words of the status command', function (): void {
+    $this->freezeTime();
+    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 125);
+
+    expect($this->get('/ranetrace')->assertOk()->getContent())
+        ->toContain('<span>Last heartbeat <b>2m 5s ago</b></span>')
+        ->not->toContain('No heartbeat sent yet');
+});
+
+test('an hours old heartbeat leaves the health badge healthy', function (): void {
+    $this->freezeTime();
+    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 5 * 3600);
+
+    expect($this->get('/ranetrace')->assertOk()->getContent())
+        ->toContain('<span>Last heartbeat <b>300m 0s ago</b></span>')
+        ->toContain('rt-badge rt-badge--ok')
+        ->toContain('Healthy')
+        ->not->toContain('Issues detected');
 });
 
 test('the checks panel renders remediation text for a failing check', function (): void {

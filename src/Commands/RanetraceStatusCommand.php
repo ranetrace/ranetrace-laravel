@@ -87,7 +87,7 @@ class RanetraceStatusCommand extends Command
                 $this->error('✗ Paused');
                 $this->line('  Reason: '.$pause['reason']);
                 $this->line('  Until: '.$pause['paused_until']);
-                $this->line('  Remaining: '.$this->formatDuration($pause['time_remaining_seconds']));
+                $this->line('  Remaining: '.DashboardData::formatDuration($pause['time_remaining_seconds']));
             } else {
                 $this->warn('○ Pause expired (cleaning up)');
             }
@@ -106,7 +106,7 @@ class RanetraceStatusCommand extends Command
                         '  <fg=red>✗</> %-20s <fg=red>Paused</> (reason: %s, remaining: %s)',
                         $feature,
                         $pause['reason'],
-                        $this->formatDuration($pause['time_remaining_seconds'])
+                        DashboardData::formatDuration($pause['time_remaining_seconds'])
                     ));
 
                     $guidance = $this->pauseGuidance($pause['reason']);
@@ -326,13 +326,9 @@ class RanetraceStatusCommand extends Command
         $this->line('<fg=cyan>Heartbeat</>');
         $this->line('─────────────────────────────────────────────────────────────');
 
-        if ($lastSent === null) {
-            $this->line('No heartbeat sent yet');
-        } else {
-            $age = now()->timestamp - $lastSent;
+        $description = DashboardData::describeLastHeartbeat($lastSent);
 
-            $this->line('Last sent: '.($age <= 0 ? 'just now' : $this->formatDuration($age).' ago'));
-        }
+        $this->line($lastSent === null ? $description : "Last sent: {$description}");
 
         $this->newLine();
     }
@@ -543,24 +539,5 @@ class RanetraceStatusCommand extends Command
         $empty = $barWidth - $filled;
 
         return str_repeat('█', $filled).str_repeat('░', $empty);
-    }
-
-    /**
-     * Format duration in seconds to human-readable format.
-     */
-    protected function formatDuration(int $seconds): string
-    {
-        if ($seconds <= 0) {
-            return 'expired';
-        }
-
-        $minutes = floor($seconds / 60);
-        $remainingSeconds = $seconds % 60;
-
-        if ($minutes > 0) {
-            return "{$minutes}m {$remainingSeconds}s";
-        }
-
-        return "{$seconds}s";
     }
 }

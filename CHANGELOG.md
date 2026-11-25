@@ -8,6 +8,7 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ### Added
 - **PHP 8.6 is supported on Laravel 13**, and the test suite runs there. Laravel 12 never received the PHP 8.6 fixes, so on Laravel 12 stay on PHP 8.5 or older.
+- **The diagnostics dashboard shows when Ranetrace last accepted a heartbeat.** It reads "Last heartbeat" in the header of `/ranetrace`, in the same words `ranetrace:status` prints: how long ago, or "No heartbeat sent yet". It is information only and does not change the health badge, since Ranetrace itself is what judges a silent application.
 
 ### Changed
 - **An error over the 70 KB item budget keeps its frames when cutting its long text is enough.** Such an error dropped frame source lines, then frames, then previous exceptions, and only after that were its strings cut to 8 KB. An error that was over budget because of a very long message or text trace therefore arrived with frames missing, although cutting the text would have made it fit. Every string field above 8 KB is now cut first, and the frames are shed only when the error is still over budget after that. An error that is over budget because of its frames alone is shrunk exactly as before, and so is every other item type. The shared core holds its items to the budget in the same order from its next release, and the test that compares the two needs that release. Nothing to do on upgrade

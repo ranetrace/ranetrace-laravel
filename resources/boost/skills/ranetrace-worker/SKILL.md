@@ -110,7 +110,7 @@ php artisan ranetrace:pause-clear --all
 
 `ranetrace:status` reads the schedule and lists each `ranetrace:work` entry with its overlap lock. The `--json` output carries it under `schedule`, whose `warnings` name what it found: `not_scheduled` (no entry, and no batch in the last ten minutes), `default_lock_expiry` (a lock with Laravel's 24 hour default) and `lock_stuck` (a lock held while the drain is stalled). Only the command can read the schedule; the web dashboard cannot.
 
-`ranetrace:status` also shows when Ranetrace last accepted a heartbeat, under "Heartbeat". In `--json` it is `heartbeat.last_sent`, a Unix timestamp, or null when none was accepted yet. It is information only and does not change `healthy`.
+`ranetrace:status` also shows when Ranetrace last accepted a heartbeat, under "Heartbeat", and the web dashboard shows it in its header as "Last heartbeat". In `--json` it is `heartbeat.last_sent`, a Unix timestamp, or null when none was accepted yet. It is information only and does not change `healthy`.
 
 ## Troubleshooting
 
