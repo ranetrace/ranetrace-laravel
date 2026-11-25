@@ -41,9 +41,9 @@
     'sampleRate' => (float) config('ranetrace.javascript_errors.sample_rate', 1.0),
     'captureConsoleErrors' => (bool) config('ranetrace.javascript_errors.capture_console_errors'),
     'maxBreadcrumbs' => (int) config('ranetrace.javascript_errors.max_breadcrumbs', 20),
-    // Handed over as configured: `CaptureScript` keeps the non-empty strings,
-    // the entries the relay applies, and drops the rest.
-    'ignoredErrors' => array_values((array) config('ranetrace.javascript_errors.ignored_errors')),
+    // Handed over as configured: `CaptureScript` reads it through the same
+    // `IgnoredErrors` the relay does, so both apply one list.
+    'ignoredErrors' => config('ranetrace.javascript_errors.ignored_errors'),
     // This relay sits behind the `web` group's CSRF middleware, so the script is
     // given a token and sends `X-CSRF-TOKEN`. A host that configures no token
     // (the framework-agnostic SDK, whose relay checks Origin/Referer instead)

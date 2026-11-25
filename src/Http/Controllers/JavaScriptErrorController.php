@@ -15,6 +15,7 @@ use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
+use Ranetrace\Php\JavaScript\IgnoredErrors;
 use Throwable;
 
 /**
@@ -125,20 +126,14 @@ class JavaScriptErrorController extends Controller
             ], 422);
         }
 
-        $ignoredErrors = (array) config('ranetrace.javascript_errors.ignored_errors');
-        $errorMessage = $request->input('message');
+        $errorMessage = (string) $request->input('message');
+        $ignoredErrors = IgnoredErrors::patterns(config('ranetrace.javascript_errors.ignored_errors'));
 
-        foreach ($ignoredErrors as $pattern) {
-            if (! is_string($pattern) || $pattern === '') {
-                continue;
-            }
-
-            if (mb_stripos($errorMessage, $pattern) !== false) {
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Error ignored based on pattern',
-                ], 200);
-            }
+        if (array_any($ignoredErrors, static fn (string $pattern): bool => mb_stripos($errorMessage, $pattern) !== false)) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Error ignored based on pattern',
+            ], 200);
         }
 
         $errorData = (new ErrorItemBuilder(CoreConfig::make(), Core::scrubber()))->build(

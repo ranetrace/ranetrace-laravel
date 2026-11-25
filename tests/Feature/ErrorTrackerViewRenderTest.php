@@ -131,6 +131,13 @@ test('an ignored errors entry that is not a non-empty string never reaches the s
         ->toBe(['Only this one']);
 });
 
+test('an ignored errors value that is not a list gives the script the built-in patterns', function (mixed $configured): void {
+    config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
+
+    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['ignoredErrors'])
+        ->toBe(Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS);
+})->with(['false' => [false], 'a number' => [5]]);
+
 test('the config block defaults to the ignore list shared with ranetrace-php', function (): void {
     $config = renderedTrackerConfig(view('ranetrace::error-tracker')->render());
 

@@ -128,6 +128,32 @@ test('an ignored errors entry that is not a string is passed over', function (mi
     'a list' => [['ResizeObserver']],
 ]);
 
+/**
+ * `false` or a number where the list belongs is a mistake, not a wish to
+ * ignore nothing: that is written as an empty list.
+ */
+test('an ignored errors value that is not a list leaves the built-in patterns in place', function (mixed $configured): void {
+    config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
+
+    $this->postJson(route('ranetrace.javascript-errors.store'), [
+        'message' => 'ResizeObserver loop limit exceeded',
+        'url' => 'https://example.com/',
+    ])->assertOk()
+        ->assertExactJson(['success' => true, 'message' => 'Error ignored based on pattern']);
+
+    Bus::assertNotDispatched(HandleJavaScriptErrorJob::class);
+})->with(['false' => [false], 'a number' => [5]]);
+
+test('an empty ignored errors list ignores no report', function (): void {
+    config(['ranetrace.javascript_errors.ignored_errors' => []]);
+
+    $this->postJson(route('ranetrace.javascript-errors.store'), [
+        'message' => 'ResizeObserver loop limit exceeded',
+        'url' => 'https://example.com/',
+    ])->assertOk()
+        ->assertExactJson(['success' => true, 'message' => 'Error received']);
+});
+
 test('an empty ignored errors entry ignores no report', function (): void {
     config(['ranetrace.javascript_errors.ignored_errors' => ['']]);
 
