@@ -25,8 +25,8 @@ use Throwable;
  *
  * Neither payload is shaped here. Both wire shapes live in
  * `ranetrace/ranetrace-php` and are shared with that SDK, because the backend
- * does strict field-set matching and two descriptions of the same field set
- * eventually disagree. What this class owns is everything only Laravel can
+ * holds every item to a fixed field set and two descriptions of the same
+ * field set eventually disagree. What this class owns is everything only Laravel can
  * answer: the request, the authenticated user, console detection, and which
  * path segments the ROUTER says are secret-bearing.
  */
