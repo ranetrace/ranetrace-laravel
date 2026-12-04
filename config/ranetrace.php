@@ -143,7 +143,9 @@ return [
         // The share of errors the browser script sends: 1.0 = 100%, 0.1 = 10%.
         // It is part of the rendered page, so a page served from a full-page
         // cache keeps the rate it was rendered with until that cache expires.
-        // 0 switches JavaScript errors off: the route then stores nothing.
+        // 0 or less switches JavaScript errors off: the route then stores
+        // nothing. Above 1 is every error, and a value that is not a number
+        // (an environment variable left empty) counts as 1.0.
         'sample_rate' => env('RANETRACE_JAVASCRIPT_ERRORS_SAMPLE_RATE', 1.0),
         'ignored_errors' => [
             // Browser quirks and unfixable issues

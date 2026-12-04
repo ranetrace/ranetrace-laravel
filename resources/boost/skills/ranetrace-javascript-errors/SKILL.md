@@ -107,7 +107,7 @@ window.Ranetrace.addBreadcrumb('custom', 'User selected plan', {
 ### Key options
 
 - **`timeout`**: keep it at 8 seconds or more. The server takes up to 8 seconds over a batch, and a client that gives up sooner sends a batch again that the server already stored.
-- **`sample_rate`**: `1.0` captures 100% of errors, `0.1` captures 10%. Useful for high-traffic sites. The script in the browser applies it, before it sends anything, so a sampled-out error costs your application no request. The rate is part of the rendered page: a page served from a full-page cache keeps the rate it was rendered with until that cache expires. `0` is an off switch: the script sends nothing and the route stores nothing, whoever posts to it.
+- **`sample_rate`**: `1.0` captures 100% of errors, `0.1` captures 10%. Useful for high-traffic sites. The script in the browser applies it, before it sends anything, so a sampled-out error costs your application no request. The rate is part of the rendered page: a page served from a full-page cache keeps the rate it was rendered with until that cache expires. `0` or less is an off switch: the script sends nothing and the route stores nothing, whoever posts to it. Above `1` is every error, and a value that is not a number (an environment variable left empty) counts as `1.0`.
 - **`capture_console_errors`**: when `true`, intercepts `console.error()` calls and reports them.
 - **`max_breadcrumbs`**: maximum number of breadcrumbs stored per error (default: 20).
 - **`ignored_errors`**: error messages containing any of these strings are silently dropped. Add your own patterns as needed.
