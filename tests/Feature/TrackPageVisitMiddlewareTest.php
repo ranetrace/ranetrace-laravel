@@ -754,7 +754,6 @@ test('a queue route to a connection that runs jobs at once wins over a delaying 
 );
 
 test('a failover connection that falls through to a target running jobs at once ships no flag', function (): void {
-
     // Laravel's stock failover is `database` then `deferred`. Here the first
     // target is down for real (the test database has no jobs table) and the
     // second runs the job at once, which a delay check made before the
