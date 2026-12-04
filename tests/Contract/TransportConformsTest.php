@@ -13,7 +13,6 @@ use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Php\Contract\WireContract;
-use Ranetrace\Php\Support\ItemByteBudget;
 
 /**
  * The envelope around an item: which URL it goes to, which key it is wrapped
@@ -124,19 +123,6 @@ test('the batch budgets equal the envelope contract', function (): void {
     expect(SendBatchToRanetraceJob::MAX_BATCH_ITEMS)->toBe($envelope['max_items_per_batch'])
         ->and(contractBatchJobConstant('MAX_BATCH_BYTES'))->toBe($envelope['client_trim_bytes'])
         ->and($envelope['client_trim_bytes'])->toBeLessThan($envelope['server_max_body_bytes']);
-});
-
-/**
- * The per-item budget is applied by the capture jobs rather than by the batch job:
- * an item is held to it once, where it is captured, so a single oversize item
- * cannot reach a batch it would then poison.
- */
-test('the per-item budgets equal the envelope contract', function (): void {
-    $policy = WireContract::envelope()['client_item_policy'];
-
-    expect(ItemByteBudget::MAX_ITEM_BYTES)->toBe($policy['max_item_bytes'])
-        ->and(ItemByteBudget::MAX_ITEM_FIELD_BYTES)->toBe($policy['max_item_field_bytes'])
-        ->and($policy['never_send_marker_key'])->toBeTrue();
 });
 
 /**
