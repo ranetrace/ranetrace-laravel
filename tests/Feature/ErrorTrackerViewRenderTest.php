@@ -119,19 +119,6 @@ test('the config block carries the laravel route and configured values', functio
 });
 
 /**
- * In the browser an empty pattern is found in every message, which silences
- * every error, and an entry that is not a string throws inside the script.
- * `CaptureScript::withConfig()` in ranetrace-php reduces the list to what the
- * route applies, so this holds from the core release that carries it.
- */
-test('an ignored errors entry that is not a non-empty string never reaches the script', function (): void {
-    config(['ranetrace.javascript_errors.ignored_errors' => ['', null, 404, ['nested'], 'Only this one']]);
-
-    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['ignoredErrors'])
-        ->toBe(['Only this one']);
-});
-
-/**
  * `RANETRACE_JAVASCRIPT_ERRORS_SAMPLE_RATE=` left empty arrives as an empty
  * string. Cast to a float it is zero, and the script then sends nothing while
  * the route, which reads the same value, would take every report.
@@ -167,12 +154,26 @@ test('the script is handed the breadcrumb count as the core\'s MaxBreadcrumbs re
     'a number' => [8, 8],
 ]);
 
-test('an ignored errors value that is not a list gives the script the built-in patterns', function (mixed $configured): void {
+/**
+ * In the browser an empty pattern is found in every message, which silences
+ * every error, and an entry that is not a string throws inside the script. A
+ * value that is not a list is a mistake rather than a wish to ignore nothing,
+ * which only an empty list says. The view hands the value over as
+ * configured, for the core to read the way the route does: a cast there
+ * would turn `false` into `[false]`, and so into no patterns at all.
+ */
+test('the script is handed the ignore list as the route reads it', function (mixed $configured, array $patterns): void {
     config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
 
-    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['ignoredErrors'])
-        ->toBe(Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS);
-})->with(['false' => [false], 'a number' => [5]]);
+    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['ignoredErrors'])->toBe($patterns);
+})->with([
+    'entries that are no pattern' => [['', null, 404, ['nested'], 'Only this one'], ['Only this one']],
+    'false' => [false, Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS],
+    'a number' => [5, Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS],
+    'null' => [null, Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS],
+    'a string' => ['ResizeObserver', Ranetrace\Php\Config::DEFAULT_IGNORED_JAVASCRIPT_ERRORS],
+    'an empty list, which ignores nothing' => [[], []],
+]);
 
 test('the config block defaults to the ignore list shared with ranetrace-php', function (): void {
     $config = renderedTrackerConfig(view('ranetrace::error-tracker')->render());
