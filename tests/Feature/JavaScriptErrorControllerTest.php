@@ -138,27 +138,20 @@ test('an ignored errors value that is not a list leaves the built-in patterns in
     Bus::assertNotDispatched(HandleJavaScriptErrorJob::class);
 })->with(['false' => [false], 'a number' => [5]]);
 
-test('an empty ignored errors list ignores no report', function (): void {
-    config(['ranetrace.javascript_errors.ignored_errors' => []]);
+test('an ignored errors list with no pattern in it ignores no report', function (array $configured): void {
+    config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
 
     $this->postJson(route('ranetrace.javascript-errors.store'), [
         'message' => 'ResizeObserver loop limit exceeded',
         'url' => 'https://example.com/',
     ])->assertOk()
         ->assertExactJson(['success' => true, 'message' => 'Error received']);
-});
-
-test('an empty ignored errors entry ignores no report', function (): void {
-    config(['ranetrace.javascript_errors.ignored_errors' => ['']]);
-
-    $this->postJson(route('ranetrace.javascript-errors.store'), [
-        'message' => 'Cannot read properties of undefined',
-        'url' => 'https://example.com/',
-    ])->assertOk()
-        ->assertExactJson(['success' => true, 'message' => 'Error received']);
 
     Bus::assertDispatchedTimes(HandleJavaScriptErrorJob::class, 1);
-});
+})->with([
+    'an empty list' => [[]],
+    'an empty entry' => [['']],
+]);
 
 /**
  * The browser script draws against the sample rate before it sends a report.
