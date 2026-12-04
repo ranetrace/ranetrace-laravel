@@ -10,11 +10,6 @@ use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
 beforeEach(function (): void {
     Bus::fake();
     $this->withoutMiddleware(VerifyCsrfToken::class);
-    config([
-        'ranetrace.javascript_errors.enabled' => true,
-        'ranetrace.javascript_errors.queue' => true,
-        'ranetrace.javascript_errors.sample_rate' => 1.0,
-    ]);
 });
 
 test('javascript error endpoint is registered', function (): void {

@@ -114,7 +114,6 @@ class TestCase extends Orchestra
         $app['config']->set('ranetrace.logging.queue', true);
         $app['config']->set('ranetrace.javascript_errors.enabled', true);
         $app['config']->set('ranetrace.javascript_errors.queue', true);
-        $app['config']->set('ranetrace.javascript_errors.sample_rate', 1.0);
         $app['config']->set('ranetrace.website_analytics.enabled', true);
         $app['config']->set('ranetrace.website_analytics.queue', true);
 
