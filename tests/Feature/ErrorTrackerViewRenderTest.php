@@ -123,7 +123,7 @@ test('the config block carries the laravel route and configured values', functio
  * string. Cast to a float it is zero, and the script then sends nothing while
  * the route, which reads the same value, would take every report.
  */
-test('the script is handed the sample rate as the route reads it', function (mixed $configured, float $rate): void {
+test('the script is handed the sample rate as the core\'s SampleRate reads it', function (mixed $configured, float $rate): void {
     config(['ranetrace.javascript_errors.sample_rate' => $configured]);
 
     expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['sampleRate'])->toBe($rate);
