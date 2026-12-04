@@ -12,6 +12,7 @@ use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
 use Ranetrace\Php\JavaScript\IgnoredErrors;
+use Ranetrace\Php\JavaScript\MaxBreadcrumbs;
 use Ranetrace\Php\JavaScript\SampleRate;
 
 class RanetraceJavaScriptErrorTestCommand extends Command
@@ -42,7 +43,7 @@ class RanetraceJavaScriptErrorTestCommand extends Command
                 ['Sample rate', SampleRate::of(config('ranetrace.javascript_errors.sample_rate')) * 100 .'%'],
                 ['Queue enabled', config('ranetrace.javascript_errors.queue', true) ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.javascript_errors')],
-                ['Max breadcrumbs', config('ranetrace.javascript_errors.max_breadcrumbs', 20)],
+                ['Max breadcrumbs', MaxBreadcrumbs::of(config('ranetrace.javascript_errors.max_breadcrumbs'))],
                 ['Capture console errors', config('ranetrace.javascript_errors.capture_console_errors') ? '✅ Yes' : '❌ No'],
                 ['Ignored errors', count(IgnoredErrors::patterns(config('ranetrace.javascript_errors.ignored_errors'))).' pattern(s)'],
             ]

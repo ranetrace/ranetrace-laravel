@@ -150,6 +150,23 @@ test('the script is handed the sample rate as the route reads it', function (mix
     'above one' => [3, 1.0],
 ]);
 
+/**
+ * `RANETRACE_JAVASCRIPT_ERRORS_MAX_BREADCRUMBS=` left empty arrives as an
+ * empty string. Cast to an int it is zero, and the script then keeps no
+ * breadcrumbs while the route, which reads the same value, keeps twenty.
+ */
+test('the script is handed the breadcrumb count as the core\'s MaxBreadcrumbs reads it', function (mixed $configured, int $count): void {
+    config(['ranetrace.javascript_errors.max_breadcrumbs' => $configured]);
+
+    expect(renderedTrackerConfig(view('ranetrace::error-tracker')->render())['maxBreadcrumbs'])->toBe($count);
+})->with([
+    'an empty string' => ['', 20],
+    'null' => [null, 20],
+    'a word' => ['many', 20],
+    'a numeric string' => ['5', 5],
+    'a number' => [8, 8],
+]);
+
 test('an ignored errors value that is not a list gives the script the built-in patterns', function (mixed $configured): void {
     config(['ranetrace.javascript_errors.ignored_errors' => $configured]);
 

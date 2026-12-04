@@ -38,13 +38,14 @@
     // The conditional above this script is the enabled gate; the script re-reads
     // the flag because the framework-agnostic host has no such wrapper.
     'enabled' => true,
-    // Read as the relay reads it: a value that is no number is not a rate of zero.
-    'sampleRate' => \Ranetrace\Php\JavaScript\SampleRate::of(config('ranetrace.javascript_errors.sample_rate')),
-    'captureConsoleErrors' => (bool) config('ranetrace.javascript_errors.capture_console_errors'),
-    'maxBreadcrumbs' => (int) config('ranetrace.javascript_errors.max_breadcrumbs', 20),
-    // Handed over as configured: `CaptureScript` reads it through the same
-    // `IgnoredErrors` the relay does, so both apply one list.
+    // These three are handed over as configured: `CaptureScript` reads each
+    // through the same core reader the relay uses, so the script and the route
+    // apply one rate, one breadcrumb count and one ignore list.
+    'sampleRate' => config('ranetrace.javascript_errors.sample_rate'),
+    'maxBreadcrumbs' => config('ranetrace.javascript_errors.max_breadcrumbs'),
     'ignoredErrors' => config('ranetrace.javascript_errors.ignored_errors'),
+    // Cast here, not read strictly: `env()` leaves `'1'` a string.
+    'captureConsoleErrors' => (bool) config('ranetrace.javascript_errors.capture_console_errors'),
     // This relay sits behind the `web` group's CSRF middleware, so the script is
     // given a token and sends `X-CSRF-TOKEN`. A host that configures no token
     // (the framework-agnostic SDK, whose relay checks Origin/Referer instead)
