@@ -108,3 +108,35 @@ test('ranetrace:test-javascript-errors prints a sample rate and an ignore list t
 
     Bus::assertDispatched(HandleJavaScriptErrorJob::class);
 });
+
+/**
+ * At a rate of zero the browser script sends nothing and the route stores
+ * nothing, so the table alone would show a setup that captures nothing as
+ * configured. The command still buffers its own test error: it tests the
+ * pipeline behind the route.
+ */
+test('ranetrace:test-javascript-errors warns that nothing is captured at a sample rate of zero', function (mixed $sampleRate): void {
+    Config::set('ranetrace.javascript_errors.sample_rate', $sampleRate);
+
+    $this->artisan('ranetrace:test-javascript-errors')
+        ->expectsOutputToContain('The sample rate is 0: browsers send nothing and the route stores nothing.')
+        ->assertSuccessful();
+
+    Bus::assertDispatched(HandleJavaScriptErrorJob::class);
+})->with([
+    'zero' => [0],
+    'zero as the environment gives it' => ['0'],
+    'below zero' => [-0.5],
+]);
+
+test('ranetrace:test-javascript-errors gives no sample rate warning at a rate above zero', function (mixed $sampleRate): void {
+    Config::set('ranetrace.javascript_errors.sample_rate', $sampleRate);
+
+    $this->artisan('ranetrace:test-javascript-errors')
+        ->doesntExpectOutputToContain('The sample rate is 0')
+        ->assertSuccessful();
+})->with([
+    'a share of errors' => [0.01],
+    'every error' => [1.0],
+    'an environment variable left empty' => [''],
+]);

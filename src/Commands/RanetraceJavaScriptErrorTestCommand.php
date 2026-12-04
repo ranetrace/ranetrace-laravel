@@ -50,6 +50,11 @@ class RanetraceJavaScriptErrorTestCommand extends Command
 
         $this->newLine();
 
+        if (SampleRate::isOff(config('ranetrace.javascript_errors.sample_rate'))) {
+            $this->warn('⚠️  The sample rate is 0: browsers send nothing and the route stores nothing.');
+            $this->newLine();
+        }
+
         $stop = $this->stopBeforeCapture('javascript_errors', function (): void {
             $this->warn('⚠️  JavaScript error tracking is currently disabled.');
             $this->info('💡 To enable it, set in the environment that reports to Ranetrace (on a server, in its .env):');
