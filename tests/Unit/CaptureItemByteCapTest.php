@@ -275,9 +275,9 @@ test('each capture job holds its item to the budget under its own buffer type, a
         ->and($buffered[$arrayKey] === $array)->toBe($type === 'errors')
         ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES);
 
-    $logger->shouldHaveReceived('warning')->withArgs(
-        fn (string $message, array $context): bool => $message === 'Captured item exceeded the per-item byte budget and was shrunk'
-            && ($context['type'] ?? null) === $type
+    $logger->shouldHaveReceived('warning')->with(
+        'Captured item exceeded the per-item byte budget and was shrunk',
+        ['type' => $type, 'max_bytes' => ItemByteBudget::MAX_ITEM_BYTES],
     );
 })->with([
     'errors' => [HandleErrorJob::class, 'errors', 'message', 'headers'],
@@ -286,14 +286,3 @@ test('each capture job holds its item to the budget under its own buffer type, a
     'javascript errors' => [HandleJavaScriptErrorJob::class, 'javascript_errors', 'message', 'context'],
     'page visits' => [HandlePageVisitJob::class, 'page_visits', 'path', 'human_probability_reasons'],
 ]);
-
-test('a shrunk log item is recorded on the internal channel under the logs buffer type', function (): void {
-    $logger = spyOnInternalLog();
-
-    (new HandleLogJob(['level' => 'error', 'message' => str_repeat('a', 200_000)]))->handle(new RanetraceBatchBuffer);
-
-    $logger->shouldHaveReceived('warning')->with(
-        'Captured item exceeded the per-item byte budget and was shrunk',
-        ['type' => 'logs', 'max_bytes' => ItemByteBudget::MAX_ITEM_BYTES],
-    );
-});
