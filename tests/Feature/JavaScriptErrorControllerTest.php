@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Auth\GenericUser;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Route;
@@ -611,14 +610,7 @@ test('an auth guard that throws costs the browser error its user id, never the e
 
 test('a user whose email accessor throws while email capture is on costs the browser error its user id, never the error', function (): void {
     $logger = spyOnInternalLog();
-    config(['ranetrace.errors.capture_user_email' => true]);
-    $this->actingAs(new class(['id' => 7]) extends GenericUser
-    {
-        public function getAttribute(string $key): mixed
-        {
-            throw new RuntimeException('Email column unreadable');
-        }
-    });
+    actingAsUserWhoseEmailThrows('Email column unreadable');
 
     $this->postJson(route('ranetrace.javascript-errors.store'), [
         'message' => 'Test error',

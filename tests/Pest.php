@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Auth\GenericUser;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -165,6 +166,31 @@ function useThrowingAuthGuard(string $message): void
     Auth::viaRequest('ranetrace-throwing', static fn (): never => throw new RuntimeException($message));
     Config::set('auth.guards.throwing', ['driver' => 'ranetrace-throwing']);
     Auth::shouldUse('throwing');
+}
+
+/**
+ * Turn email capture on and sign in a user whose email accessor throws
+ * $message, the way a host's model does when its email column cannot be read.
+ */
+function actingAsUserWhoseEmailThrows(string $message): void
+{
+    Config::set('ranetrace.errors.capture_user_email', true);
+
+    test()->actingAs(new class(['id' => 7], $message) extends GenericUser
+    {
+        /**
+         * @param  array<string, mixed>  $attributes
+         */
+        public function __construct(array $attributes, private readonly string $message)
+        {
+            parent::__construct($attributes);
+        }
+
+        public function getAttribute(string $key): mixed
+        {
+            throw new RuntimeException($this->message);
+        }
+    });
 }
 
 /**

@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Auth\GenericUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
 use Ranetrace\Laravel\Events\EventTracker;
@@ -252,14 +251,7 @@ test('an auth guard that throws costs the event its user, never the event', func
 test('a user whose email accessor throws while email capture is on costs the event its user, never the event', function (): void {
     Queue::fake();
     $logger = spyOnInternalLog();
-    config(['ranetrace.errors.capture_user_email' => true]);
-    $this->actingAs(new class(['id' => 7]) extends GenericUser
-    {
-        public function getAttribute(string $key): mixed
-        {
-            throw new RuntimeException('Email column unreadable');
-        }
-    });
+    actingAsUserWhoseEmailThrows('Email column unreadable');
 
     Ranetrace::trackEvent('test_event', ['plan' => 'pro']);
 
