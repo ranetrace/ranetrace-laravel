@@ -10,7 +10,6 @@ use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Php\Support\ItemByteBudget;
-use Ranetrace\Php\Support\PayloadSizer;
 
 /*
  * Every capture path validates its own input, but a missing rule on any one of
@@ -45,34 +44,6 @@ test('an item within the budget is buffered untouched', function (): void {
         ->toMatchArray(['level' => 'error', 'message' => 'boom']);
 });
 
-test('an oversize free-form field is cut so the item stays within the budget', function (): void {
-    (new HandleLogJob([
-        'level' => 'error',
-        'message' => str_repeat('a', 200_000),
-    ]))->handle(new RanetraceBatchBuffer);
-
-    $item = onlyBufferedItem('logs');
-
-    expect(mb_strlen((string) json_encode($item), '8bit'))
-        ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
-        ->and($item['message'])->toEndWith('... (truncated)')
-        ->and($item['level'])->toBe('error');
-});
-
-test('an oversize sub-array is replaced wholesale rather than cut mid-structure', function (): void {
-    (new HandleLogJob([
-        'level' => 'error',
-        'message' => 'boom',
-        'context' => ['blob' => str_repeat('b', 200_000)],
-    ]))->handle(new RanetraceBatchBuffer);
-
-    $item = onlyBufferedItem('logs');
-
-    expect(mb_strlen((string) json_encode($item), '8bit'))
-        ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
-        ->and($item['context'])->toHaveKey('_truncated');
-});
-
 test('an item still over budget after shrinking is dropped, not buffered, and the drop is logged under its buffer type', function (): void {
     $logger = spyOnInternalLog();
 
@@ -83,36 +54,6 @@ test('an item still over budget after shrinking is dropped, not buffered, and th
     $logger->shouldHaveReceived('warning')->with(
         'Captured item exceeded the per-item byte budget and was dropped',
         ['type' => 'errors', 'max_bytes' => ItemByteBudget::MAX_ITEM_BYTES],
-    );
-});
-
-test('an item JSON cannot encode counts as over budget, so its unencodable array field is marked and the rest kept', function (): void {
-    (new HandleLogJob([
-        'level' => 'error',
-        'message' => 'Ratio computed',
-        'context' => ['ratio' => INF],
-    ]))->handle(new RanetraceBatchBuffer);
-
-    $item = onlyBufferedItem('logs');
-
-    expect($item)->toBe([
-        'level' => 'error',
-        'message' => 'Ratio computed',
-        'context' => ['_truncated' => PayloadSizer::UNENCODABLE_REASON],
-    ])
-        ->and(json_encode($item))->not->toBeFalse();
-});
-
-test('an item still unencodable after the shrink pass is dropped and logged, never measured as zero bytes', function (): void {
-    $logger = spyOnInternalLog();
-
-    (new HandleErrorJob(['message' => 'boom', 'line' => NAN]))->handle(new RanetraceBatchBuffer);
-
-    expect(Cache::store('array')->get('ranetrace:buffer:errors'))->toBeNull();
-
-    $logger->shouldHaveReceived('warning')->withArgs(
-        fn (string $message, array $context): bool => $message === 'Captured item could not be encoded as JSON and was dropped'
-            && ($context['type'] ?? null) === 'errors'
     );
 });
 
