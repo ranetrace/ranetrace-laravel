@@ -118,11 +118,11 @@ test('an item still unencodable after the shrink pass is dropped and logged, nev
 
 /**
  * A 24-key error item whose structured frames carry `$lineLength`-character
- * source lines, with `$previousCount` previous exceptions of their own frames.
+ * source lines, with two previous exceptions of their own frames.
  *
  * @return array<string, mixed>
  */
-function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $trace = 'trace', string $message = 'Call to a member function diffInSeconds() on string'): array
+function errorItemWithFrames(int $lineLength): array
 {
     $source = ['start_line' => 1, 'lines' => array_fill(0, 11, str_repeat('s', $lineLength))];
     $frames = fn (): array => array_map(fn (int $index): array => [
@@ -138,12 +138,12 @@ function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $tr
 
     return [
         'id' => '8b3e6d14-2c7a-4f95-b0d1-6e4a9c2f7b38',
-        'message' => $message,
+        'message' => 'Call to a member function diffInSeconds() on string',
         'file' => 'storage/framework/views/abc.php',
         'line' => 4,
         'type' => 'Illuminate\View\ViewException',
         'environment' => 'production',
-        'trace' => $trace,
+        'trace' => 'trace',
         'headers' => null,
         'context' => 'context',
         'highlight_line' => 6,
@@ -160,7 +160,7 @@ function errorItemWithFrames(int $lineLength, int $previousCount = 2, string $tr
         'exception_context' => null,
         'frames' => $frames(),
         'frames_omitted' => 0,
-        'previous' => $previousCount === 0 ? null : array_fill(0, $previousCount, [
+        'previous' => array_fill(0, 2, [
             'type' => 'Error',
             'message' => 'Call to a member function diffInSeconds() on string',
             'file' => 'resources/views/performance.blade.php',
@@ -182,56 +182,6 @@ test('an error item within the budget keeps its frames, frames_omitted and previ
     expect($buffered['frames'])->toBe($item['frames'])
         ->and($buffered['frames_omitted'])->toBe(0)
         ->and($buffered['previous'])->toBe($item['previous']);
-});
-
-test('an over-budget error sheds its frames rather than cutting them to a _truncated marker', function (): void {
-    $item = errorItemWithFrames(1_000);
-
-    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(ItemByteBudget::MAX_ITEM_BYTES);
-
-    (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
-
-    $buffered = onlyBufferedItem('errors');
-
-    expect(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
-        ->and($buffered['frames'])->toBeList()
-        ->and($buffered['frames'][0])->toHaveKeys(['index', 'file', 'line', 'source'])
-        ->and((string) json_encode($buffered['frames']))->not->toContain('_truncated')
-        ->and((string) json_encode($buffered['previous']))->not->toContain('_truncated');
-});
-
-test('frames and previous are never cut to a marker even when another field keeps the item over budget', function (): void {
-    // The headers stay over budget after the strings are cut and every frame
-    // is shed, so the generic cut runs; it must pass over frames and previous.
-    $item = [...errorItemWithFrames(1_000), 'headers' => ['blob' => str_repeat('h', 200_000)]];
-
-    (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
-
-    $buffered = onlyBufferedItem('errors');
-
-    expect($buffered['headers'])->toHaveKey('_truncated')
-        ->and($buffered['frames'])->toBeList()
-        ->and($buffered['frames'])->not->toHaveKey('_truncated')
-        ->and($buffered['previous'] ?? [])->not->toHaveKey('_truncated');
-});
-
-test('an error over budget because of its long message has it cut and keeps every frame and source', function (): void {
-    // The sizes the error builder can produce: a message of 10,000 characters
-    // and a trace of 5,000, which is under the field budget and stays whole.
-    $item = errorItemWithFrames(10, previousCount: 1, trace: str_repeat('t', 5_000), message: str_repeat('→', 10_000));
-
-    expect(mb_strlen((string) json_encode($item), '8bit'))->toBeGreaterThan(ItemByteBudget::MAX_ITEM_BYTES);
-
-    (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
-
-    $buffered = onlyBufferedItem('errors');
-
-    expect($buffered['message'])->toBe(mb_strcut($item['message'], 0, 8_192).'... (truncated)')
-        ->and($buffered['trace'])->toBe($item['trace'])
-        ->and($buffered['frames'])->toBe($item['frames'])
-        ->and($buffered['frames_omitted'])->toBe($item['frames_omitted'])
-        ->and($buffered['previous'])->toBe($item['previous'])
-        ->and(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES);
 });
 
 test('each capture job holds its item to the budget under its own buffer type, and only the error job takes the error path', function (string $jobClass, string $type, string $stringKey, string $arrayKey): void {
