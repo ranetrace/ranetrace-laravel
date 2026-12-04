@@ -84,13 +84,13 @@ abstract class BaseRanetraceJob implements ShouldQueue
      *
      * @param  array<string, mixed>|null  $payload
      */
-    protected function bufferOrRelease(RanetraceBatchBuffer $buffer, string $type, ?array $payload): void
+    protected function bufferOrRelease(RanetraceBatchBuffer $buffer, ?array $payload): void
     {
         if ($payload === null) {
             return;
         }
 
-        if ($buffer->addItem($type, $payload)) {
+        if ($buffer->addItem($this->bufferType(), $payload)) {
             return;
         }
 
