@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Commands;
 
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\InternalLogger;
@@ -213,18 +214,7 @@ class RanetracePauseClearCommand extends Command
 
         $this->line($logFile === ''
             ? '  • Turn internal logging on to have a log to review'
-            : '  • Review: '.$this->displayPath($logFile));
-    }
-
-    /**
-     * A path as a user reads it in a terminal: relative to the application's
-     * base path when it lies under it, whole otherwise.
-     */
-    protected function displayPath(string $path): string
-    {
-        $base = base_path().DIRECTORY_SEPARATOR;
-
-        return str_starts_with($path, $base) ? mb_substr($path, mb_strlen($base)) : $path;
+            : '  • Review: '.Str::chopStart($logFile, base_path().DIRECTORY_SEPARATOR));
     }
 
     /**
