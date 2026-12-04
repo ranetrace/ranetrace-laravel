@@ -6,6 +6,8 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-04
+
 Requires `ranetrace/ranetrace-php` 1.9.0 or later. This release rests on that one for the per-item byte budget, which now takes this package's internal log, for the cut of an over-budget error, and for the readers of the JavaScript error sample rate, breadcrumb count and ignore list (`JavaScript\SampleRate`, `JavaScript\MaxBreadcrumbs`, `JavaScript\IgnoredErrors`). An older core has none of them.
 
 ### Added
