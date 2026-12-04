@@ -11,7 +11,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
-use Ranetrace\Laravel\Support\CoreDiagnostics;
+use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Php\Support\ItemByteBudget;
 use Throwable;
@@ -126,7 +126,7 @@ abstract class BaseRanetraceJob implements ShouldQueue
      */
     protected function capItemBytes(array $payload): ?array
     {
-        return (new ItemByteBudget(new CoreDiagnostics))->cap($this->bufferType(), $payload);
+        return Core::itemByteBudget()->cap($this->bufferType(), $payload);
     }
 
     /**

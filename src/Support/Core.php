@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Support;
 
 use Ranetrace\Php\Events\EventLimits;
 use Ranetrace\Php\Support\FingerprintGenerator;
+use Ranetrace\Php\Support\ItemByteBudget;
 use Ranetrace\Php\Support\SecretScrubber;
 
 /**
@@ -36,6 +37,15 @@ final class Core
     public static function eventLimits(): EventLimits
     {
         return new EventLimits(new CoreDiagnostics);
+    }
+
+    /**
+     * Holds a captured item to the per-item byte budget, writing each shrink
+     * and each drop to this package's internal channel.
+     */
+    public static function itemByteBudget(): ItemByteBudget
+    {
+        return new ItemByteBudget(new CoreDiagnostics);
     }
 
     public static function fingerprints(): FingerprintGenerator
