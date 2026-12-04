@@ -169,7 +169,7 @@ test('an empty ignored errors entry ignores no report', function (): void {
  * The browser script draws against the sample rate before it sends a report.
  * A second draw here keeps the square of the rate, about a quarter at 0.5.
  */
-test('every report the browser sends is queued, whatever the sample rate', function (float $rate): void {
+test('every report the browser sends is queued at any sample rate above zero', function (float $rate): void {
     config(['ranetrace.javascript_errors.sample_rate' => $rate]);
 
     foreach (range(1, 30) as $number) {
