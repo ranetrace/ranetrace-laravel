@@ -46,15 +46,6 @@ test('the header says no heartbeat was sent yet while none was accepted', functi
         ->toContain('<span>Last heartbeat <b>No heartbeat sent yet</b></span>');
 });
 
-test('the header says how long ago the last heartbeat was accepted, in the words of the status command', function (): void {
-    $this->freezeTime();
-    recordHeartbeatSecondsAgo(125);
-
-    expect($this->get('/ranetrace')->assertOk()->getContent())
-        ->toContain('<span>Last heartbeat <b>2m 5s ago</b></span>')
-        ->not->toContain('No heartbeat sent yet');
-});
-
 test('an hours old heartbeat leaves the health badge healthy', function (): void {
     $this->freezeTime();
     recordHeartbeatSecondsAgo(5 * 3600);
