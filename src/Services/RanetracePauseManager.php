@@ -151,7 +151,7 @@ class RanetracePauseManager
      */
     protected function endOf(mixed $pausedUntil): ?Carbon
     {
-        if (! is_string($pausedUntil) || mb_trim($pausedUntil) === '') {
+        if (! is_string($pausedUntil) || mb_trim($pausedUntil, encoding: 'UTF-8') === '') {
             return null;
         }
 

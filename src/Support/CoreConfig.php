@@ -58,7 +58,7 @@ final class CoreConfig
     {
         $key = config('ranetrace.key');
 
-        return is_string($key) ? mb_trim($key) : '';
+        return is_string($key) ? mb_trim($key, encoding: 'UTF-8') : '';
     }
 
     public static function hasIngestKey(): bool

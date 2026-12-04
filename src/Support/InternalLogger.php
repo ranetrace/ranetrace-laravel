@@ -159,7 +159,7 @@ class InternalLogger
 
             error_log(sprintf(
                 '[Ranetrace Internal %s] %s%s%s',
-                mb_strtoupper($level),
+                mb_strtoupper($level, encoding: 'UTF-8'),
                 $message,
                 $formattedContext,
                 $channelErrorMsg

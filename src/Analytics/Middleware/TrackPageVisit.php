@@ -168,7 +168,7 @@ class TrackPageVisit
         }
 
         $excludedPaths = array_map(
-            static fn (mixed $path): string => mb_strtolower((string) $path),
+            static fn (mixed $path): string => mb_strtolower((string) $path, encoding: 'UTF-8'),
             (array) config('ranetrace.website_analytics.excluded_paths')
         );
 
@@ -176,7 +176,7 @@ class TrackPageVisit
         // path, so `/%61dmin/users` reaches the `admin` handler while
         // `$request->path()` still reports `%61dmin/users` and would miss the
         // exclusion. Both are already trimmed of a leading slash.
-        $firstSegment = mb_strtolower(explode('/', $request->decodedPath())[0]);
+        $firstSegment = mb_strtolower(explode('/', $request->decodedPath())[0], encoding: 'UTF-8');
 
         if (in_array($firstSegment, $excludedPaths, true)) {
             return;
@@ -201,13 +201,13 @@ class TrackPageVisit
         $minLength = config('ranetrace.website_analytics.user_agent.min_length', 10);
         $maxLength = config('ranetrace.website_analytics.user_agent.max_length', 1000);
 
-        $userAgentLength = mb_strlen($userAgent);
+        $userAgentLength = mb_strlen($userAgent, encoding: 'UTF-8');
         if ($userAgentLength < $minLength || $userAgentLength > $maxLength) {
             return;
         }
 
         foreach (BotSignals::SUSPICIOUS_USER_AGENT_PATTERNS as $pattern) {
-            if (mb_stripos($userAgent, $pattern) !== false) {
+            if (mb_stripos($userAgent, $pattern, encoding: 'UTF-8') !== false) {
                 return;
             }
         }
@@ -225,7 +225,7 @@ class TrackPageVisit
         );
 
         foreach ($extraBots as $botUserAgent) {
-            if (mb_stripos($userAgent, $botUserAgent) !== false) {
+            if (mb_stripos($userAgent, $botUserAgent, encoding: 'UTF-8') !== false) {
                 return;
             }
         }
@@ -409,7 +409,7 @@ class TrackPageVisit
             return true;
         }
 
-        $prefix = mb_trim((string) config('ranetrace.dashboard.path', 'ranetrace'), '/');
+        $prefix = mb_trim((string) config('ranetrace.dashboard.path', 'ranetrace'), '/', encoding: 'UTF-8');
 
         if ($prefix === '') {
             return false;

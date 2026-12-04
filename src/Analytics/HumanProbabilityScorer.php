@@ -110,7 +110,7 @@ class HumanProbabilityScorer
         }
 
         // Check length - too short or too long is suspicious
-        $length = mb_strlen($userAgent);
+        $length = mb_strlen($userAgent, encoding: 'UTF-8');
         if ($length < 30) {
             $this->reasons[] = 'User agent suspiciously short';
             $score -= self::DEFAULT_WEIGHTS['user_agent_length'];
@@ -124,7 +124,7 @@ class HumanProbabilityScorer
 
         // Check for suspicious patterns (shared with the page-visit middleware)
         foreach (BotSignals::SUSPICIOUS_USER_AGENT_PATTERNS as $pattern) {
-            if (mb_stripos($userAgent, $pattern) !== false) {
+            if (mb_stripos($userAgent, $pattern, encoding: 'UTF-8') !== false) {
                 $this->reasons[] = "User agent contains suspicious term: {$pattern}";
                 $score += self::DEFAULT_WEIGHTS['user_agent_suspicious'];
                 break;
@@ -173,7 +173,7 @@ class HumanProbabilityScorer
         ];
 
         foreach ($commonReferrers as $domain) {
-            if (mb_stripos($referrer, $domain) !== false) {
+            if (mb_stripos($referrer, $domain, encoding: 'UTF-8') !== false) {
                 $this->reasons[] = "Referrer is from common source ({$domain})";
                 $score += 5;
                 break;
@@ -233,7 +233,7 @@ class HumanProbabilityScorer
 
         // Check for Connection header (keep-alive is typical for browsers)
         $connection = $request->header('connection');
-        if ($connection && mb_stripos($connection, 'keep-alive') !== false) {
+        if ($connection && mb_stripos($connection, 'keep-alive', encoding: 'UTF-8') !== false) {
             $this->reasons[] = 'Connection: keep-alive header present';
             $score += 5;
         }

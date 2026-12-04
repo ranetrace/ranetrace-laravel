@@ -117,7 +117,7 @@ final class BladeFrameMapper implements FrameMapper
         }
 
         foreach ($this->compiledDirectories as $directory) {
-            if (str_starts_with($file, mb_rtrim(str_replace('\\', '/', $directory), '/').'/')) {
+            if (str_starts_with($file, mb_rtrim(str_replace('\\', '/', $directory), '/', encoding: 'UTF-8').'/')) {
                 return true;
             }
         }
@@ -144,7 +144,7 @@ final class BladeFrameMapper implements FrameMapper
         }
 
         $segments = array_values(array_filter(explode('/', str_replace('\\', '/', $template)), fn (string $segment): bool => $segment !== ''));
-        $root = mb_rtrim($this->basePath, '/\\');
+        $root = mb_rtrim($this->basePath, '/\\', encoding: 'UTF-8');
 
         // At least a directory and a file name, so a bare file name never
         // matches some other file of that name at the root.

@@ -238,8 +238,8 @@ final class RouteSecretResolver
         }
 
         return in_array(
-            mb_strtolower($host),
-            array_map(static fn (string $known): string => mb_strtolower($known), $hosts),
+            mb_strtolower($host, encoding: 'UTF-8'),
+            array_map(static fn (string $known): string => mb_strtolower($known, encoding: 'UTF-8'), $hosts),
             true
         );
     }

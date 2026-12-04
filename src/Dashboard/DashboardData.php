@@ -458,7 +458,7 @@ class DashboardData
             $entries[] = [
                 'time' => $m['time'],
                 'level' => $m['level'],
-                'message' => mb_substr(mb_trim($m['msg']), 0, 200),
+                'message' => mb_substr(mb_trim($m['msg'], encoding: 'UTF-8'), 0, 200, encoding: 'UTF-8'),
             ];
         }
 

@@ -55,7 +55,7 @@ class EventTracker
     public static function validateEventName(string $eventName): bool
     {
         // Check length
-        if (mb_strlen($eventName) < 3 || mb_strlen($eventName) > 50) {
+        if (mb_strlen($eventName, encoding: 'UTF-8') < 3 || mb_strlen($eventName, encoding: 'UTF-8') > 50) {
             return false;
         }
 

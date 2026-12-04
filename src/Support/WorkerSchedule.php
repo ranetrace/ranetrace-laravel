@@ -70,7 +70,7 @@ class WorkerSchedule
      */
     public static function runsEveryMinute(string $expression): bool
     {
-        return preg_replace('/\s+/', ' ', mb_trim($expression)) === self::EVERY_MINUTE;
+        return preg_replace('/\s+/', ' ', mb_trim($expression, encoding: 'UTF-8')) === self::EVERY_MINUTE;
     }
 
     /**
@@ -157,7 +157,7 @@ class WorkerSchedule
             return null;
         }
 
-        return mb_scrub(mb_trim($matches[0]), 'UTF-8');
+        return mb_scrub(mb_trim($matches[0], encoding: 'UTF-8'), 'UTF-8');
     }
 
     /**

@@ -38,7 +38,7 @@ class AssetController extends Controller
             $material .= is_file($path) ? (string) md5_file($path) : '';
         }
 
-        return mb_substr(md5($material !== '' ? $material : 'ranetrace'), 0, 12);
+        return mb_substr(md5($material !== '' ? $material : 'ranetrace'), 0, 12, encoding: 'UTF-8');
     }
 
     public function css(): Response

@@ -51,7 +51,7 @@ class RanetraceApiClient
     {
         $config = CoreConfig::make();
 
-        $this->apiKey = mb_trim($apiKey ?? $config->key());
+        $this->apiKey = mb_trim($apiKey ?? $config->key(), encoding: 'UTF-8');
 
         $this->apiUrl = $config->baseUrl();
     }

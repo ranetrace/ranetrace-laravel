@@ -134,7 +134,7 @@ class JavaScriptErrorController extends Controller
         $errorMessage = (string) $request->input('message');
         $ignoredErrors = IgnoredErrors::patterns(config('ranetrace.javascript_errors.ignored_errors'));
 
-        if (array_any($ignoredErrors, static fn (string $pattern): bool => mb_stripos($errorMessage, $pattern) !== false)) {
+        if (array_any($ignoredErrors, static fn (string $pattern): bool => mb_stripos($errorMessage, $pattern, encoding: 'UTF-8') !== false)) {
             return response()->json([
                 'success' => true,
                 'message' => 'Error ignored based on pattern',

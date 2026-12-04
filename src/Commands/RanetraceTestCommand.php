@@ -174,7 +174,7 @@ class RanetraceTestCommand extends Command
             return self::FAILURE;
         }
 
-        $this->info('✅ Ingest API key configured: '.mb_substr(CoreConfig::ingestKey(), 0, 4).'******');
+        $this->info('✅ Ingest API key configured: '.mb_substr(CoreConfig::ingestKey(), 0, 4, encoding: 'UTF-8').'******');
 
         $this->newLine();
 
@@ -342,6 +342,6 @@ class RanetraceTestCommand extends Command
      */
     private static function row(string $label, string $text): string
     {
-        return '  '.mb_str_pad($label, self::LABEL_WIDTH).OutputFormatter::escape($text);
+        return '  '.mb_str_pad($label, self::LABEL_WIDTH, encoding: 'UTF-8').OutputFormatter::escape($text);
     }
 }
