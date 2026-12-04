@@ -73,42 +73,16 @@ test('an oversize sub-array is replaced wholesale rather than cut mid-structure'
         ->and($item['context'])->toHaveKey('_truncated');
 });
 
-test('an item still over the budget after shrinking is dropped, not buffered', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
-    (new HandleErrorJob(irreduciblyOversizeErrorData()))->handle($buffer);
-
-    expect(Cache::store('array')->get('ranetrace:buffer:errors'))->toBeNull();
-});
-
-test('a dropped item never leaves a _truncated marker in the buffered output', function (): void {
-    // `_truncated` is on no job's allow-list, so a marker item would fail the
-    // backend's strict field matching and be refused.
-    $buffer = new RanetraceBatchBuffer;
-
-    (new HandleErrorJob(irreduciblyOversizeErrorData()))->handle($buffer);
-    (new HandleLogJob(['level' => 'error', 'message' => 'boom']))->handle($buffer);
-
-    $buffered = array_merge(
-        Cache::store('array')->get('ranetrace:buffer:errors', []),
-        Cache::store('array')->get('ranetrace:buffer:logs', [])
-    );
-
-    foreach ($buffered as $item) {
-        expect($item['data'])->not->toHaveKey('_truncated');
-    }
-
-    expect($buffered)->toHaveCount(1);
-});
-
-test('the drop is recorded on the internal channel, distinctly from a shrink', function (): void {
+test('an item still over budget after shrinking is dropped, not buffered, and the drop is logged under its buffer type', function (): void {
     $logger = spyOnInternalLog();
 
     (new HandleErrorJob(irreduciblyOversizeErrorData()))->handle(new RanetraceBatchBuffer);
 
-    $logger->shouldHaveReceived('warning')->withArgs(
-        fn (string $message, array $context): bool => str_contains($message, 'dropped')
-            && ($context['type'] ?? null) === 'errors'
+    expect(Cache::store('array')->get('ranetrace:buffer:errors'))->toBeNull();
+
+    $logger->shouldHaveReceived('warning')->with(
+        'Captured item exceeded the per-item byte budget and was dropped',
+        ['type' => 'errors', 'max_bytes' => ItemByteBudget::MAX_ITEM_BYTES],
     );
 });
 
