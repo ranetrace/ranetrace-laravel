@@ -18,10 +18,6 @@ use Ranetrace\Php\Support\PayloadSizer;
  * whole batch (up to 1000 items) down with it. The budget is therefore enforced
  * in the job layer too, not only by each caller's validation.
  */
-function bufferedLogItem(RanetraceBatchBuffer $buffer): array
-{
-    return Cache::store('array')->get('ranetrace:buffer:logs')[0]['data'];
-}
 
 /**
  * An error payload whose every allowed key holds an oversize free-form string:
@@ -43,23 +39,19 @@ function irreduciblyOversizeErrorData(): array
 }
 
 test('an item within the budget is buffered untouched', function (): void {
-    $buffer = new RanetraceBatchBuffer;
+    (new HandleLogJob(['level' => 'error', 'message' => 'boom']))->handle(new RanetraceBatchBuffer);
 
-    (new HandleLogJob(['level' => 'error', 'message' => 'boom']))->handle($buffer);
-
-    expect(bufferedLogItem($buffer))
+    expect(onlyBufferedItem('logs'))
         ->toMatchArray(['level' => 'error', 'message' => 'boom']);
 });
 
 test('an oversize free-form field is cut so the item stays within the budget', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
     (new HandleLogJob([
         'level' => 'error',
         'message' => str_repeat('a', 200_000),
-    ]))->handle($buffer);
+    ]))->handle(new RanetraceBatchBuffer);
 
-    $item = bufferedLogItem($buffer);
+    $item = onlyBufferedItem('logs');
 
     expect(mb_strlen((string) json_encode($item), '8bit'))
         ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
@@ -68,15 +60,13 @@ test('an oversize free-form field is cut so the item stays within the budget', f
 });
 
 test('an oversize sub-array is replaced wholesale rather than cut mid-structure', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
     (new HandleLogJob([
         'level' => 'error',
         'message' => 'boom',
         'context' => ['blob' => str_repeat('b', 200_000)],
-    ]))->handle($buffer);
+    ]))->handle(new RanetraceBatchBuffer);
 
-    $item = bufferedLogItem($buffer);
+    $item = onlyBufferedItem('logs');
 
     expect(mb_strlen((string) json_encode($item), '8bit'))
         ->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
@@ -123,15 +113,13 @@ test('the drop is recorded on the internal channel, distinctly from a shrink', f
 });
 
 test('an item JSON cannot encode counts as over budget, so its unencodable array field is marked and the rest kept', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
     (new HandleLogJob([
         'level' => 'error',
         'message' => 'Ratio computed',
         'context' => ['ratio' => INF],
-    ]))->handle($buffer);
+    ]))->handle(new RanetraceBatchBuffer);
 
-    $item = bufferedLogItem($buffer);
+    $item = onlyBufferedItem('logs');
 
     expect($item)->toBe([
         'level' => 'error',
@@ -215,7 +203,7 @@ test('an error item within the budget keeps its frames, frames_omitted and previ
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
-    $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
+    $buffered = onlyBufferedItem('errors');
 
     expect($buffered['frames'])->toBe($item['frames'])
         ->and($buffered['frames_omitted'])->toBe(0)
@@ -229,7 +217,7 @@ test('an over-budget error sheds its frames rather than cutting them to a _trunc
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
-    $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
+    $buffered = onlyBufferedItem('errors');
 
     expect(mb_strlen((string) json_encode($buffered), '8bit'))->toBeLessThanOrEqual(ItemByteBudget::MAX_ITEM_BYTES)
         ->and($buffered['frames'])->toBeList()
@@ -245,7 +233,7 @@ test('frames and previous are never cut to a marker even when another field keep
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
-    $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
+    $buffered = onlyBufferedItem('errors');
 
     expect($buffered['headers'])->toHaveKey('_truncated')
         ->and($buffered['frames'])->toBeList()
@@ -262,7 +250,7 @@ test('an error over budget because of its long message has it cut and keeps ever
 
     (new HandleErrorJob($item))->handle(new RanetraceBatchBuffer);
 
-    $buffered = Cache::store('array')->get('ranetrace:buffer:errors')[0]['data'];
+    $buffered = onlyBufferedItem('errors');
 
     expect($buffered['message'])->toBe(mb_strcut($item['message'], 0, 8_192).'... (truncated)')
         ->and($buffered['trace'])->toBe($item['trace'])
@@ -281,7 +269,7 @@ test('each capture job holds its item to the budget under its own buffer type, a
 
     (new $jobClass([$stringKey => str_repeat('a', 20_000), $arrayKey => $array]))->handle(new RanetraceBatchBuffer);
 
-    $buffered = Cache::store('array')->get("ranetrace:buffer:{$type}")[0]['data'];
+    $buffered = onlyBufferedItem($type);
 
     expect($buffered[$stringKey])->toEndWith('... (truncated)')
         ->and($buffered[$arrayKey] === $array)->toBe($type === 'errors')
