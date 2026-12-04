@@ -79,8 +79,9 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * "lose data before crashing the host" contract. release() never throws into
      * the host (and is a no-op for inline/sync dispatch).
      *
-     * A null payload is an item {@see capItemBytes()} already dropped for being
-     * irreducibly over budget; there is nothing left to buffer or retry.
+     * A null payload is an item {@see ItemByteBudget::cap()} already dropped
+     * for being irreducibly over budget; there is nothing left to buffer or
+     * retry.
      *
      * @param  array<string, mixed>|null  $payload
      */
@@ -100,33 +101,23 @@ abstract class BaseRanetraceJob implements ShouldQueue
     }
 
     /**
-     * Filter payload to only include allowed keys.
+     * The item to buffer: the data held to the allowed keys, then to the
+     * per-item byte budget through the shared core, so both SDKs shrink or
+     * drop the same item identically. Values arriving here have already been
+     * scrubbed, so shrinking them cannot expose a secret past a redaction. The
+     * order of the shrink steps is described at {@see ItemByteBudget::cap()}.
      *
      * @param  array<string, mixed>  $data
-     * @return array<string, mixed>|null Null when the item was over budget and dropped, see {@see capItemBytes()}.
+     * @return array<string, mixed>|null Null when the item is irreducibly over budget and must not be buffered.
      */
     protected function filterPayload(array $data): ?array
     {
-        return $this->capItemBytes(
+        return Core::itemByteBudget()->cap(
+            $this->bufferType(),
             collect($data)
                 ->only($this->getAllowedKeys())
                 ->toArray()
         );
-    }
-
-    /**
-     * Hold a captured item to the per-item byte budget through the shared core,
-     * so both SDKs shrink or drop the same item identically. Values arriving
-     * here have already been scrubbed, so shrinking them cannot expose a secret
-     * past a redaction. The order of the shrink steps is described at
-     * {@see ItemByteBudget::cap()}.
-     *
-     * @param  array<string, mixed>  $payload
-     * @return array<string, mixed>|null Null when the item is irreducibly over budget and must not be buffered.
-     */
-    protected function capItemBytes(array $payload): ?array
-    {
-        return Core::itemByteBudget()->cap($this->bufferType(), $payload);
     }
 
     /**
