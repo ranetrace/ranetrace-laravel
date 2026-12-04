@@ -363,7 +363,7 @@ test('the text output says no heartbeat was sent until one is, and then how long
 
     expect(statusOutput())->toContain("Heartbeat\n─────────────────────────────────────────────────────────────\nNo heartbeat sent yet\n");
 
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 125);
+    recordHeartbeatSecondsAgo(125);
 
     expect(statusOutput())
         ->toContain("Heartbeat\n─────────────────────────────────────────────────────────────\nLast sent: 2m 5s ago\n")
@@ -376,7 +376,7 @@ test('the heartbeat section sits between the schedule and the failed jobs', func
 
 test('a heartbeat stamped now or in the future reads as just now', function (int $offset): void {
     $this->freezeTime();
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp + $offset);
+    recordHeartbeatSecondsAgo(-$offset);
 
     expect(statusOutput())->toContain('Last sent: just now');
 })->with([
@@ -389,7 +389,7 @@ test('a heartbeat stamp does not change whether the installation is healthy', fu
 
     $without = statusJson()['healthy'];
 
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp);
+    recordHeartbeatSecondsAgo(0);
 
     $with = statusJson()['healthy'];
 

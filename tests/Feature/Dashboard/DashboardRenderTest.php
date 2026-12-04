@@ -2,10 +2,8 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Ranetrace\Laravel\Dashboard\DashboardData;
-use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 
@@ -50,7 +48,7 @@ test('the header says no heartbeat was sent yet while none was accepted', functi
 
 test('the header says how long ago the last heartbeat was accepted, in the words of the status command', function (): void {
     $this->freezeTime();
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 125);
+    recordHeartbeatSecondsAgo(125);
 
     expect($this->get('/ranetrace')->assertOk()->getContent())
         ->toContain('<span>Last heartbeat <b>2m 5s ago</b></span>')
@@ -59,7 +57,7 @@ test('the header says how long ago the last heartbeat was accepted, in the words
 
 test('an hours old heartbeat leaves the health badge healthy', function (): void {
     $this->freezeTime();
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 5 * 3600);
+    recordHeartbeatSecondsAgo(5 * 3600);
 
     expect($this->get('/ranetrace')->assertOk()->getContent())
         ->toContain('<span>Last heartbeat <b>300m 0s ago</b></span>')

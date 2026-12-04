@@ -18,6 +18,7 @@ use PHPUnit\Framework\Assert;
 use Psr\Log\LoggerInterface;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
+use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\RanetraceServiceProvider;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
@@ -317,6 +318,15 @@ function fillTheEventsBufferNearCapacity(): void
 function recordEventsBatchSecondsAgo(int $seconds): void
 {
     Cache::store('array')->forever(SendBatchToRanetraceJob::LAST_BATCH_PREFIX.'events', now()->subSeconds($seconds)->timestamp);
+}
+
+/**
+ * Record an accepted heartbeat this many seconds ago. A negative number puts
+ * the stamp in the future, as a clock set back does.
+ */
+function recordHeartbeatSecondsAgo(int $seconds): void
+{
+    Cache::store('array')->forever(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->subSeconds($seconds)->timestamp);
 }
 
 /**

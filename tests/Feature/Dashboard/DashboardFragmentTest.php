@@ -2,9 +2,7 @@
 
 declare(strict_types=1);
 
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
-use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 
 beforeEach(function (): void {
     $this->app['env'] = 'local';
@@ -26,7 +24,7 @@ test('the panels fragment renders the panels without the shell', function (): vo
 
 test('the panels fragment carries the last heartbeat, so it updates with the auto-refresh', function (): void {
     $this->freezeTime();
-    Cache::store('array')->put(SendHeartbeatToRanetraceJob::LAST_SENT_KEY, now()->timestamp - 125);
+    recordHeartbeatSecondsAgo(125);
 
     expect($this->get('/ranetrace/panels')->assertOk()->getContent())
         ->toContain('<span>Last heartbeat <b>2m 5s ago</b></span>');
