@@ -1,13 +1,27 @@
 {
     "name": "ranetrace/ranetrace-laravel",
-    "description": "Ranetrace for Laravel: errors, logs, events, analytics and frontend JavaScript errors from inside your app, beside the outside checks Ranetrace runs on your site.",
+    "description": "Error tracking, logs, events, cookieless website analytics and JavaScript errors for Laravel, sent to Ranetrace, which also watches your site from the outside.",
     "keywords": [
         "ranetrace",
         "laravel",
-        "ranetrace-laravel"
+        "error-tracking",
+        "error-monitoring",
+        "exception-tracking",
+        "logging",
+        "centralized-logging",
+        "event-tracking",
+        "website-analytics",
+        "cookieless-analytics",
+        "javascript-errors",
+        "monitoring"
     ],
-    "homepage": "https://github.com/ranetrace/ranetrace-laravel",
+    "homepage": "https://ranetrace.com",
     "license": "MIT",
+    "support": {
+        "issues": "https://github.com/ranetrace/ranetrace-laravel/issues",
+        "source": "https://github.com/ranetrace/ranetrace-laravel",
+        "docs": "https://ranetrace.com/docs"
+    },
     "authors": [
         {
             "name": "Ranetrace",
