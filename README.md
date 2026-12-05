@@ -1,334 +1,132 @@
 # Ranetrace for Laravel
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/ranetrace/ranetrace-laravel.svg?style=flat-square)](https://packagist.org/packages/ranetrace/ranetrace-laravel)
+[![Tests](https://img.shields.io/github/actions/workflow/status/ranetrace/ranetrace-laravel/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/ranetrace/ranetrace-laravel/actions/workflows/tests.yml)
 [![Total Downloads](https://img.shields.io/packagist/dt/ranetrace/ranetrace-laravel.svg?style=flat-square)](https://packagist.org/packages/ranetrace/ranetrace-laravel)
+[![License](https://img.shields.io/packagist/l/ranetrace/ranetrace-laravel.svg?style=flat-square)](LICENSE.md)
 
-Ranetrace watches your production apps from both sides and tells you what needs your attention, why it matters, and what to do. This package is the inside half for Laravel applications: it captures what happens in your app and sends it to Ranetrace.
+[Ranetrace](https://ranetrace.com) watches your production apps from both sides: uptime, certificates, DNS and performance from the outside; errors, logs, events and analytics from the inside. It tells you what needs your attention, why it matters and what to do.
 
-- Errors, with the context you need to fix them, including the JavaScript errors on your site's frontend
-- Centralized logging, and events for the moments that matter to you, such as a sale or a sign-up
-- Privacy-first website analytics: no cookies, no fingerprinting, no consent banner, and an optional beacon that sends one opaque token and nothing else; visitors are identified only by salted, one-way hashes (never raw identifiers, never across sites)
+This package is the inside half for Laravel 12 and 13: it captures errors, logs, events, page visits and the JavaScript errors on your frontend, and sends them to Ranetrace without slowing down a request. The outside half needs no package: Ranetrace checks any website from its URL alone. Not on Laravel? [ranetrace/ranetrace-php](https://github.com/ranetrace/ranetrace-php) brings the same capture, without the page-visit analytics, to any PHP application.
 
-The outside half needs no package: Ranetrace checks uptime, performance, certificates, domain and DNS, Lighthouse scores and broken links from your site's URL alone. Built in Europe, and it collects only what's necessary. Read more on the [Ranetrace website](https://ranetrace.com).
+## What it captures
 
-Not on Laravel? [ranetrace/ranetrace-php](https://github.com/ranetrace/ranetrace-php) brings the same capture to any PHP application.
+| Feature | Default | Switch | Docs |
+|---|---|---|---|
+| Errors: unhandled and reported exceptions, with stack frames and the source lines around them | On | `RANETRACE_ERRORS_ENABLED` | [Error tracking](https://ranetrace.com/docs/error-tracking) |
+| Events: the moments that matter to you, such as a sale or a sign-up | On | `RANETRACE_EVENTS_ENABLED` | [Event tracking](https://ranetrace.com/docs/event-tracking) |
+| Logs: a `ranetrace` log channel for your log stack, `notice` and up | Off | `RANETRACE_LOGGING_ENABLED` | [Centralized logging](https://ranetrace.com/docs/centralized-logging) |
+| Website analytics: page visits without cookies, with bots filtered out | Off | `RANETRACE_WEBSITE_ANALYTICS_ENABLED` | [Website analytics](https://ranetrace.com/docs/website-analytics) |
+| JavaScript errors: the errors in your visitors' browsers, with breadcrumbs | Off | `RANETRACE_JAVASCRIPT_ERRORS_ENABLED` | [JavaScript errors](https://ranetrace.com/docs/javascript-errors) |
 
-## Installation
+Nothing is captured until `RANETRACE_KEY` is set. `RANETRACE_ENABLED` is the master switch over every feature and defaults to `true`.
 
-Install the package via Composer:
+Captured items never go to the API during a request. They wait in your cache store, and a scheduled command hands them to your queue worker, which sends them in batches. So a slow or unreachable API never slows your application down, and the install below includes that schedule.
+
+## Install
+
+Requires PHP 8.4 or newer and Laravel 12 or 13, with the scheduler and a queue worker running.
+
+1. Install the package:
 
 ```bash
 composer require ranetrace/ranetrace-laravel
 ```
 
-Add your Ranetrace key to the environment that reports to Ranetrace (on a server, its `.env`):
+2. Add your website's ingest key, from your Ranetrace account, to the `.env` of the environment that should report (usually production):
 
 ```env
 RANETRACE_KEY=your-key-here
 ```
 
-Check that the API accepts it:
-
-```bash
-php artisan ranetrace:test
-```
-
-It prints your configuration, then sends one test error and one test event straight to the API and says what the API answered to each. It fails when the API accepted neither. The two test items stay on your website.
-
-Optionally publish the config file:
-
-```bash
-php artisan vendor:publish --tag="ranetrace-laravel-config"
-```
-
-### Schedule the work command
-
-Captured items (errors, events, logs, page visits, JS errors) are buffered locally and sent to Ranetrace in batches by the `ranetrace:work` artisan command. Add it to your scheduler:
+3. Report unhandled exceptions. In `bootstrap/app.php`, import the facade beside the other imports and add one line at the top of the `withExceptions` callback the file already has, keeping what the callback holds:
 
 ```php
-// In your scheduler (routes/console.php)
+use Ranetrace\Laravel\Facades\Ranetrace;
+
+    ->withExceptions(function (Exceptions $exceptions): void {
+        Ranetrace::handles($exceptions);
+
+        // ... what the callback already holds
+    })
+```
+
+Laravel's own logging of the exception carries on as before.
+
+4. Send the buffered items. In `routes/console.php`:
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
 Schedule::command('ranetrace:work')
     ->everyMinute()
     ->withoutOverlapping(5)
     ->runInBackground();
 ```
 
-The `5` is the lock's expiry in minutes. Keep it: without an expiry, a run that is killed before it can release the lock (a deploy that stops the container, an out-of-memory kill) holds it for Laravel's 24 hour default, and nothing is sent in that time. `php artisan ranetrace:status` warns when your line still has that default, and when the lock is held while buffered items wait unsent, which means it looks stuck: `php artisan schedule:clear-cache` releases it.
+Keep the `5`: it lets the overlap lock expire after five minutes when a run is killed, where Laravel's default holds it for 24 hours and nothing is sent in that time. The jobs go to your queue connection's default queue, so the `php artisan queue:work` you already run picks them up. Without the schedule and a worker, nothing leaves your application.
 
-> **Don't skip this step.** Without it, buffered telemetry never reaches Ranetrace. Run `php artisan ranetrace:status` at any time to verify health and see whether buffers are draining.
-
-The command also tells Ranetrace that it runs. It sends nothing while every buffer is empty, so a quiet application and one whose worker stopped would look the same. Each run therefore queues a heartbeat, at most one every 5 minutes: a small request with the SDK's name and this package's version, and nothing else. It travels through the queue like your data, so it stops when the scheduler stops, when the queue worker stops or when the key is rejected. After 30 minutes without a heartbeat Ranetrace shows the application as stopped reporting and alerts you. There is nothing to set up.
-
-`php artisan down` stops Laravel's scheduler and its queue workers, so an application in maintenance mode sends no heartbeat. For maintenance that takes longer than 30 minutes, open a maintenance window in Ranetrace first: the alert is held while it is open.
-
-## Usage
-
-### Error tracking
-
-Wire Ranetrace into Laravel's exception handling in `bootstrap/app.php`:
-
-```php
-use Illuminate\Foundation\Configuration\Exceptions;
-use Ranetrace\Laravel\Facades\Ranetrace;
-
-return Application::configure(basePath: dirname(__DIR__))
-    // ...
-    ->withExceptions(function (Exceptions $exceptions) {
-        Ranetrace::handles($exceptions);
-    })
-    ->create();
-```
-
-That's it: every unhandled exception is now reported to your Ranetrace dashboard (alongside Laravel's normal logging). You can also capture exceptions in-flow:
-
-```php
-use Ranetrace\Laravel\Facades\Ranetrace;
-
-try {
-    // ...
-} catch (Throwable $e) {
-    Ranetrace::report($e);
-    throw $e;
-}
-```
-
-Test your setup with:
+5. Check it:
 
 ```bash
-php artisan ranetrace:test-errors
+php artisan ranetrace:test
 ```
 
-#### Source lines leave your app by default
+It sends one test error and one test event straight to the API and prints what the API answered for each, `accepted` when all is well. It exits with a failure when the API accepted neither. Then `php artisan ranetrace:status` shows the buffers, any pauses, and whether `ranetrace:work` is in your schedule.
 
-Each error carries a few lines of your source code: five lines either side of the line that threw, and of each stack frame in your own code. Every line is secret-scrubbed first, a window at a time so a secret that spans lines is caught. Scrubbing catches a secret under a sensitive key, passed to a call whose name says so (`setApiKey('...')`) or passed to a known credential-taking call such as `new PDO($dsn, 'root', 'hunter2')`, `mysqli_connect(...)` or `Http::withBasicAuth(...)`. Four kinds of secret are recognised by their value alone, in source lines as in messages, log context and event properties: the password in a URL (`pgsql://app:secret@db/app` arrives as `pgsql://app:[REDACTED]@db/app`), a token whose prefix says it is a credential, such as a Stripe `sk_live_` key, an AWS `AKIA` key id, a GitHub `ghp_` token or a JWT, a Telegram bot token, on its own or in the path of a Bot API URL (`https://api.telegram.org/bot[REDACTED]/sendMessage`), and the secret part of a Slack or Discord incoming webhook URL (`https://hooks.slack.com/services/[REDACTED]`). The last two are what an HTTP client puts in the message of a failed request, so a notification that fails to send does not report its own credential. Scrubbing does not catch a credential passed by position to any other call, such as your own `connect($host, 'root', 'hunter2')`, or a secret under a name it does not know, such as `$pin = '4821'`: add such names to `ranetrace.scrubbing.extra_keys`. The frames never carry argument values (the text trace is PHP's own `getTraceAsString()`, which shows shortened ones unless `zend.exception_ignore_args` is on). Frames in `vendor` carry no source. A frame in a compiled Blade view shows the template you wrote, with its line and its lines, rather than the compiled file under `storage/framework/views`. Previous exceptions travel with the error, each with its own throw site and frames.
-
-To keep every source line inside your application, set:
-
-```env
-RANETRACE_ERRORS_CAPTURE_SOURCE=false
-```
-
-The stack frames still travel, as file, line, class and function, without the lines around them.
-
-### JavaScript error tracking
-
-1. Enable it in your `.env`:
-
-```env
-RANETRACE_JAVASCRIPT_ERRORS_ENABLED=true
-```
-
-2. Add the Blade directive to your layout:
-
-```blade
-<body>
-    @yield('content')
-
-    @ranetraceErrorTracking
-</body>
-```
-
-The directive injects a small script that captures `window.onerror`, unhandled promise rejections, and (optionally) `console.error` calls. It also collects breadcrumbs for clicks, form submissions, and XHR/fetch activity to give you context around each error.
-
-You can also capture errors manually:
-
-```javascript
-window.Ranetrace.captureError(error, { payment_amount: amount });
-```
-
-### Event tracking
-
-Track custom events with a privacy-first approach: no IP addresses are stored, user agents are hashed, and session IDs rotate daily.
-
-```php
-use Ranetrace\Laravel\Facades\Ranetrace;
-
-Ranetrace::trackEvent('button_clicked', [
-    'button_id' => 'header-cta',
-    'page' => 'homepage'
-]);
-```
-
-E-commerce helpers are available via the `RanetraceEvents` facade:
-
-```php
-use Ranetrace\Laravel\Facades\RanetraceEvents;
-
-RanetraceEvents::sale(
-    orderId: 'ORDER-456',
-    totalAmount: 89.97,
-    products: [['id' => 'PROD-123', 'name' => 'Widget', 'price' => 29.99, 'quantity' => 3]],
-    currency: 'USD'
-);
-```
-
-Test your setup with:
+Publishing the config file is optional; the defaults work as they are:
 
 ```bash
-php artisan ranetrace:test-events
+php artisan vendor:publish --tag="ranetrace-laravel-config"
 ```
 
-### Centralized logging
+[The worker](https://ranetrace.com/docs/the-worker) covers queue names, the heartbeat that tells Ranetrace your worker runs, and what to do when a buffer does not drain.
 
-Enable it in your `.env`:
+### Turn on more
 
-```env
-RANETRACE_LOGGING_ENABLED=true
-```
+- **Logs:** set `RANETRACE_LOGGING_ENABLED=true` and append `'ranetrace'` to the `stack` channel in `config/logging.php`, so the channels `LOG_STACK` names keep receiving the log:
 
-The package always registers a `ranetrace` log channel, so no `config/logging.php` edit is required to define it. It stays inert until logging is enabled, so you can add it to your existing log stack right away to route application logs to both your normal destination and Ranetrace:
+  ```php
+  'channels' => [...explode(',', (string) env('LOG_STACK', 'single')), 'ranetrace'],
+  ```
 
-```php
-// config/logging.php
-'channels' => [
-    'stack' => [
-        'driver' => 'stack',
-        'channels' => [...explode(',', (string) env('LOG_STACK', 'single')), 'ranetrace'],
-        'ignore_exceptions' => false,
-    ],
-],
-```
+  The package registers the `ranetrace` channel and keeps it inert while logging is off, so the stack change is safe in every environment.
+- **JavaScript errors:** set `RANETRACE_JAVASCRIPT_ERRORS_ENABLED=true` and put `@ranetraceErrorTracking` just before `</body>` in your layout.
+- **Website analytics:** set `RANETRACE_WEBSITE_ANALYTICS_ENABLED=true`. The page-visit middleware joins the `web` group on its own. To count only the visits a real browser rendered, add `RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED=true`, put `@ranetraceErrorTracking` just before `</body>` in every layout, since a page without it counts as not human, and read the [beacon's conditions](https://ranetrace.com/docs/website-analytics#keeping-bots-out-of-your-numbers) first: it needs a real queue connection and no full-page cache.
+- **Events:** call `Ranetrace::trackEvent('newsletter_signup', ['source' => 'footer'])`, or a helper such as `RanetraceEvents::sale(...)`, with `use Ranetrace\Laravel\Facades\Ranetrace;` and `use Ranetrace\Laravel\Facades\RanetraceEvents;`.
+- **A handled exception:** `Ranetrace::report($e)`, with the same `Ranetrace` import.
 
-That is Laravel's own `stack` channel with `'ranetrace'` appended, so the channels `LOG_STACK` names in each environment keep receiving the log.
+Each feature has its own test command: `ranetrace:test-errors`, `ranetrace:test-events`, `ranetrace:test-logging`, `ranetrace:test-analytics` and `ranetrace:test-javascript-errors`.
 
-By default the package captures `notice` and above. Tune via `RANETRACE_LOGGING_LEVEL`.
+## What leaves your application
 
-Test your setup with:
+Each feature sends what the table above describes. What a careful reader checks first:
 
-```bash
-php artisan ranetrace:test-logging
-```
+- **Secrets are scrubbed** before anything is buffered. Every message, source line, log context and event property is scrubbed before it is buffered: values under sensitive keys, string arguments to calls such as `setApiKey(...)`, `new PDO(...)` or `Http::withBasicAuth(...)`, and secrets recognised by their value, such as the password in a database URL, Stripe, AWS, GitHub and Slack tokens, JWTs, Telegram bot tokens and Slack or Discord webhook URLs. Scrubbing cannot recognise a secret passed by position to a call of your own, or one under a name it does not know: add such names to `ranetrace.scrubbing.extra_keys`. [What scrubbing catches and misses](https://ranetrace.com/docs/error-tracking#source-lines).
+- **Source lines travel by default.** An error carries five lines either side of the line that threw and of each frame in your own code. Frames in `vendor` carry no lines, but when an exception is thrown inside a dependency, the lines around that throw site are sent. `RANETRACE_ERRORS_CAPTURE_SOURCE=false` keeps every source line in your application; the frames still travel as file, line, class and function.
+- **Argument values stay out of the frames.** The structured frames carry none. The text trace is PHP's own `getTraceAsString()`, which shows shortened argument values unless `zend.exception_ignore_args` is on (`php.ini-production` turns it on), and it is scrubbed like the message.
+- **Users are known by their id.** A signed-in user's id goes with errors, events and JavaScript errors; the email address only when you set `RANETRACE_ERRORS_CAPTURE_USER_EMAIL=true`. Errors and JavaScript errors carry the browser's user agent.
+- **No IP address and no request body leave.** An error carries an allowlist of request headers, with every other header masked, cookies and authorization included.
+- **Visitors are known by hashes.** Analytics sets no cookies and sends no IP address or user agent: a visit carries salted, one-way hashes of the user agent and of a session that changes daily, so a visitor cannot be followed from one site to another. Events carry the same two hashes. The optional beacon sends one opaque token and nothing else.
 
-### Website analytics
+## For agents
 
-Enable it in your `.env`:
-
-```env
-RANETRACE_WEBSITE_ANALYTICS_ENABLED=true
-```
-
-The `TrackPageVisit` middleware is automatically added to the `web` middleware group. It applies extensive bot and crawler filtering before sending visits to your Ranetrace dashboard. No code changes needed.
-
-Analytics stays privacy-first: no cookies, no fingerprinting, and nothing that needs a consent banner.
-
-#### Counting only real browsers
-
-Server-side filtering can only read what a request claims about itself. Turn the human-verification beacon on and Ranetrace counts only the visits a real, visible browser actually rendered, and tells you how many it kept out:
-
-```env
-RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED=true
-```
-
-Keep the `@ranetraceErrorTracking` directive just before `</body>` in your layout: it renders the beacon too, so a layout that already has it needs nothing else. The beacon posts one opaque token and nothing else, which is why it needs no consent banner.
-
-Three things to know before turning it on:
-
-- It needs a real queue connection. The visit job waits a few seconds for the beacon, and `sync`, `deferred` and `background` connections cannot hold it, so there the visit is sent with no `verified_human` field (not a false one) and the page gets no beacon. The same goes for `RANETRACE_WEBSITE_ANALYTICS_QUEUE=false`. A `failover` connection that falls through to one of those is caught in the job, which carries the moment its hold ends (`held_until`), and its visit is sent without the flag too.
-- Keep it off behind a full-page cache (Cloudflare cache-everything, a static export). The token is printed into the HTML, so a cached page hands the same token to every visitor.
-- The beacon fires on the first painted frame (`RANETRACE_WEBSITE_ANALYTICS_BEACON_DELAY_MS` defaults to 0). A hidden page posts once it is shown, and leaving a page that was seen posts too. One gap remains: a page opened in a background tab and first looked at after `RANETRACE_WEBSITE_ANALYTICS_BEACON_WAIT_SECONDS` (default 15) is reported unverified, because its visit has already been sent.
-
-See the [Ranetrace website](https://ranetrace.com) for dashboard setup and configuration details.
-
-## MCP server
-
-Ranetrace hosts an MCP server so an agent can investigate errors and read your website's monitor verdicts without leaving the editor. It runs on Ranetrace, not in your application, so there is nothing to install and nothing to keep running.
-
-### Connect your agent
-
-Give your MCP client the server URL. The client asks Ranetrace for access, your browser opens, and you approve the connection there. There is no secret to copy, and nothing goes into your application's environment:
+**The MCP server.** Ranetrace hosts an MCP server, so an agent can investigate errors, read your monitors' verdicts and, if you allow it, resolve errors or open a maintenance window before a deploy. Nothing is installed in your application, and no token goes in `.env`: the client connects over OAuth and you approve it in the browser, for one website, read-only unless you allow writes. In Claude Code:
 
 ```bash
 claude mcp add --transport http ranetrace https://api.ranetrace.com/mcp
 claude mcp login ranetrace
 ```
 
-In Claude Code the first command saves the server, and the login opens your browser to approve the connection.
+Other clients (claude.ai, ChatGPT, Codex, Cursor, VS Code, Gemini CLI) are in [MCP server](https://ranetrace.com/docs/mcp-server). `RANETRACE_KEY` only writes data in; it does not open the MCP server. An application that still has `RANETRACE_MCP_TOKEN` in its `.env` is on a retired setup: delete the variable and connect as above.
 
-On claude.ai, add that same URL as a custom connector. Cursor and VS Code are configured from a file, and each reads its own shape. Neither needs an `Authorization` header, because the client runs the approval.
-
-Cursor, in `~/.cursor/mcp.json` or in `.cursor/mcp.json` in a project:
-
-```json
-{
-  "mcpServers": {
-    "ranetrace": {
-      "url": "https://api.ranetrace.com/mcp"
-    }
-  }
-}
-```
-
-VS Code, in `~/.copilot/mcp-config.json` or in `.mcp.json` at the root of a workspace:
-
-```json
-{
-  "mcpServers": {
-    "ranetrace": {
-      "type": "http",
-      "url": "https://api.ranetrace.com/mcp",
-      "tools": ["*"]
-    }
-  }
-}
-```
-
-### What you approve
-
-The approval screen asks two things: which one of your websites the connection is for, and whether the agent may write. The connection reaches that one site and nothing else in your account.
-
-Write actions are off unless you turn them on. A read-only connection can read your errors, monitors, notes, notification rules and the names of your notification channels, and the tools that change anything are not offered to it at all. Allow write actions and it can also resolve, ignore and delete errors, write notes, change your notification rules, and add the website to your notification channels or take it off them.
-
-Every connection you have approved is listed under agent connections in your Ranetrace account, at `/user/profile/connections`, where you can see what each one reaches and revoke it. The instructions for connecting an agent live on that page too.
-
-A machine with no browser, a script or a custom agent on a server, can use the device flow instead: it shows you a short code, you enter it at `https://app.ranetrace.com/oauth/device` on a device you are signed in on, and the same approval screen appears there.
-
-### MCP tokens are retired
-
-Before connections, an agent was handed a static MCP token and sent it as a bearer header. Those tokens are no longer accepted. A client that still sends one gets a 401 with `error_code: MCP_OAUTH_REQUIRED` and a message telling it to remove the header and reconnect over OAuth, the way above.
-
-The MCP credential is separate from `RANETRACE_KEY`, and nothing about the key changes. The key sends captured data in and lives on every production server; the connection reads data back out and belongs to the MCP client.
-
-### The local MCP server has been removed
-
-Before the hosted server existed, this package shipped its own MCP server, registered when `laravel/mcp` was installed and `RANETRACE_MCP_TOKEN` was set. That server, its tools and the `ranetrace.mcp` config block are gone.
-
-Moving over is one line of client config: point the client at `https://api.ranetrace.com/mcp` with the first command above and approve it in the browser. You can then drop `RANETRACE_MCP_TOKEN` from your `.env` and `laravel/mcp` from your application, if nothing else needs them.
-
-### What the tools answer
-
-- Errors: search and investigate with filtering, full error details, statistics, activity, investigation notes, and error state (resolve, ignore, snooze, delete, restore).
-- Monitors: which of your monitors needs a look (uptime, performance, Lighthouse, certificate, domain, broken links and DNS, and port scan when you have that beta), and the detail behind any one of them except port scan. Sitemap and blocklist monitoring are not reported.
-- Maintenance windows: whether one is open or upcoming, and which downtime was planned. A connection that may write can start a window before a deploy and end it afterwards, so the downtime sends no alert and stays out of your uptime.
-
-Every monitor tool answers verdict first: what we found, why it matters, what to do, the same guidance you read on the dashboard, with the raw measurements following as its evidence.
+**Guidelines and skills.** The package ships [Laravel Boost](https://github.com/laravel/boost) guidelines and six skills: error tracking and the MCP server, the worker, logging, events, analytics and JavaScript errors. In an application with Boost, `php artisan boost:install` offers them and `php artisan boost:update` keeps them current, so your agent installs and configures Ranetrace from the package's own instructions instead of guessing.
 
 ## Health check
 
-The package gives you two ways to see what it's doing locally: a CLI command and an in-app dashboard. Both read the same underlying diagnostics, so they can never disagree.
+`php artisan ranetrace:status` reports overall health, the enabled features, buffer sizes, pauses, recent failed jobs, the last accepted heartbeat and each `ranetrace:work` entry in your schedule. `--json` gives the same to a deploy check or a monitor, with `healthy` false when something stops the data. [Verify it's working](https://ranetrace.com/docs/the-worker#verify-its-working) explains every state.
 
-### Status command
-
-At any time, from the terminal:
-
-```bash
-php artisan ranetrace:status
-```
-
-Reports overall health, configured features, buffer sizes, pause states (if the API has rate-limited you), and recent failed jobs, both as formatted output and via `--json` for monitoring integrations. When the dashboard is enabled, it also prints a one-line link to it.
-
-Overall health, `healthy` in `--json`, is what the dashboard's badge shows too. It is false when an enabled installation has no ingest key, when everything is paused, when a buffer is at 80 percent of its capacity, when a drain is stalled (a buffer holds an item older than ten minutes and no batch of that type was sent in that time), when a paused feature has waited longer than its pause explains, or when ten or more Ranetrace jobs failed in the last 24 hours. A pause the API asked for, after a 403, 413, 422 or 429, excuses its feature for 30 minutes, measured the same way. A pause set after the batch job's own retries, after a network failure or a server error, excuses nothing beyond the ten minutes. In `--json`, `drain.stalled` lists the stalled features that are not paused, and `drain.paused_stalled` the paused ones that have waited too long.
-
-It also reads your schedule and lists each `ranetrace:work` entry with its overlap lock. It warns when the worker is not in the schedule and no batch was sent in the last ten minutes, when a lock keeps Laravel's 24 hour default expiry, and when a lock is held while buffered items wait unsent, which means it looks stuck. In `--json` these are the `schedule` key's `warnings`: `not_scheduled`, `default_lock_expiry` and `lock_stuck`. The dashboard cannot show this part, because Laravel defines the schedule only in console processes.
-
-It shows when Ranetrace last accepted a heartbeat, `heartbeat.last_sent` in `--json` (a Unix timestamp, or null when none was accepted yet). That is information only and does not change `healthy`.
-
-### Diagnostics dashboard
-
-An in-app health page at `/ranetrace`, in the spirit of Laravel Horizon and Pulse. It shows whether *your* installation is correctly wired up and data is flowing: a configuration snapshot, misconfiguration checks (missing API key, volatile cache driver, stalled worker, near-capacity buffers, and more), pipeline buffers, pauses, failed jobs, a tail of the internal log, and the routes/middleware the package actually registered. Its header also says when Ranetrace last accepted a heartbeat, as information only. It links out to the hosted Ranetrace dashboard for the captured data itself.
-
-It is read-only, makes no outbound calls, and degrades gracefully: a failing cache or database renders a degraded panel rather than throwing into your app.
-
-**Access is local-only by default.** Exactly like Horizon, Pulse, and Telescope, the dashboard is not reachable outside the `local` environment until you explicitly grant access. Define the `viewRanetrace` gate in `app/Providers/AppServiceProvider.php`:
+The package also serves a read-only diagnostics page at `/ranetrace`: configuration checks, buffers, pauses, failed jobs, a tail of the internal log and the routes the package registered. Like Horizon and Pulse, it opens only in the `local` environment until you define the `viewRanetrace` gate, for example in `AppServiceProvider::boot()`:
 
 ```php
 use Illuminate\Support\Facades\Gate;
@@ -340,17 +138,29 @@ Gate::define('viewRanetrace', function ($user) {
 });
 ```
 
-The dashboard is configurable in `config/ranetrace.php`, all overridable via `.env`:
+It makes no outbound calls and is registered even while `RANETRACE_ENABLED` is false, so you can open it to see why nothing is captured. These variables change it:
 
 ```env
-RANETRACE_DASHBOARD_ENABLED=true            # set false to remove the routes entirely
+RANETRACE_DASHBOARD_ENABLED=true            # false removes the routes
 RANETRACE_DASHBOARD_PATH=ranetrace          # the URL path
-RANETRACE_DASHBOARD_REFRESH=10              # auto-refresh interval in seconds (0 = off)
-RANETRACE_DASHBOARD_DOMAIN=                 # optional: serve on a dedicated domain
-RANETRACE_DASHBOARD_HOSTED_URL=https://ranetrace.com  # "View captured data" link target
+RANETRACE_DASHBOARD_REFRESH=10              # seconds between panel refreshes (0 = off)
+RANETRACE_DASHBOARD_DOMAIN=                 # optional: serve it on a domain of its own
+RANETRACE_DASHBOARD_HOSTED_URL=https://ranetrace.com  # where "View captured data" links
 ```
 
-The page auto-refreshes its panels every `RANETRACE_DASHBOARD_REFRESH` seconds without a full reload. It is registered independently of the master `RANETRACE_ENABLED` switch, so if capture is disabled or misconfigured you can still open the dashboard to see why.
+## Requirements
+
+- PHP 8.4 or newer. PHP 8.6 is supported on Laravel 13 only, since Laravel 12 did not receive the PHP 8.6 fixes.
+- Laravel 12 or 13.
+- `ranetrace/ranetrace-php` 1.9 or newer, the shared core, which Composer installs with this package.
+- The scheduler and a queue worker. When more than one server or worker captures, a shared, lock-capable cache store (`redis`, `memcached` or `database`), since the buffers live in your cache store: `RANETRACE_BATCH_CACHE_DRIVER` picks it and defaults to `CACHE_STORE`. Never `array`.
+
+## Documentation and help
+
+- Documentation: [ranetrace.com/docs](https://ranetrace.com/docs), from [installation](https://ranetrace.com/docs/installation) to every feature.
+- Changes: [CHANGELOG.md](CHANGELOG.md), with what to do on upgrade.
+- Questions and bugs: [GitHub issues](https://github.com/ranetrace/ranetrace-laravel/issues).
+- Security vulnerabilities: email [contact@ranetrace.com](mailto:contact@ranetrace.com) rather than opening an issue.
 
 ## Testing
 
@@ -358,23 +168,6 @@ The page auto-refreshes its panels every `RANETRACE_DASHBOARD_REFRESH` seconds w
 composer test
 ```
 
-## Changelog
-
-Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed recently.
-
-## Contributing
-
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
-
-## Security vulnerabilities
-
-Please review [our security policy](../../security/policy) on how to report security vulnerabilities.
-
-## Credits
-
-- [Ranetrace](https://github.com/ranetrace)
-- [All Contributors](../../contributors)
-
 ## License
 
-The MIT License (MIT). Please see [License File](LICENSE.md) for more information.
+The MIT License (MIT). See [LICENSE.md](LICENSE.md).
