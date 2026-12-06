@@ -126,27 +126,7 @@ Other clients (claude.ai, ChatGPT, Codex, Cursor, VS Code, Gemini CLI) are in [M
 
 `php artisan ranetrace:status` reports overall health, the enabled features, buffer sizes, pauses, recent failed jobs, the last accepted heartbeat and each `ranetrace:work` entry in your schedule. `--json` gives the same to a deploy check or a monitor, with `healthy` false when something stops the data. [Verify it's working](https://ranetrace.com/docs/the-worker#verify-its-working) explains every state.
 
-The package also serves a read-only diagnostics page at `/ranetrace`: configuration checks, buffers, pauses, failed jobs, a tail of the internal log and the routes the package registered. Like Horizon and Pulse, it opens only in the `local` environment until you define the `viewRanetrace` gate, for example in `AppServiceProvider::boot()`:
-
-```php
-use Illuminate\Support\Facades\Gate;
-
-Gate::define('viewRanetrace', function ($user) {
-    return in_array($user->email, [
-        'admin@example.com',
-    ]);
-});
-```
-
-It makes no outbound calls and is registered even while `RANETRACE_ENABLED` is false, so you can open it to see why nothing is captured. These variables change it:
-
-```env
-RANETRACE_DASHBOARD_ENABLED=true            # false removes the routes
-RANETRACE_DASHBOARD_PATH=ranetrace          # the URL path
-RANETRACE_DASHBOARD_REFRESH=10              # seconds between panel refreshes (0 = off)
-RANETRACE_DASHBOARD_DOMAIN=                 # optional: serve it on a domain of its own
-RANETRACE_DASHBOARD_HOSTED_URL=https://ranetrace.com  # where "View captured data" links
-```
+The package also serves a read-only diagnostics page at `/ranetrace`: configuration checks, buffers, pauses, failed jobs, a tail of the internal log and the routes the package registered. It makes no outbound calls and stays registered while `RANETRACE_ENABLED` is false, so you can open it to see why nothing is captured. Like Horizon and Pulse, it opens only in the `local` environment until you define the `viewRanetrace` gate. [Diagnostics dashboard](https://ranetrace.com/docs/diagnostics-dashboard) shows the gate and the variables that change its path, domain and refresh.
 
 ## Requirements
 
