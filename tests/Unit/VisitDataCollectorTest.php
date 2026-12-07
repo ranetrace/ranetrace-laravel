@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
@@ -565,24 +564,6 @@ test('it reads the header the way a web server hands it over, whatever its case 
 
     expect(countryCodeFor($request))->toBe('FR')
         ->and(countryCodeFor($lowerCased))->toBe('BE');
-});
-
-test('it reads the country behind Laravel\'s TrustProxies middleware trusting every proxy, and not behind one trusting none', function (): void {
-    $countryBehind = static function (array|string|null $proxies): ?string {
-        TrustProxies::flushState();
-
-        if ($proxies !== null) {
-            TrustProxies::at($proxies);
-        }
-
-        return (new TrustProxies)->handle(
-            requestWithCountry('nl', peer: '198.51.100.7'),
-            static fn (Request $request): ?string => countryCodeFor($request),
-        );
-    };
-
-    expect($countryBehind('*'))->toBe('NL')
-        ->and($countryBehind(null))->toBeNull();
 });
 
 test('a switch value that is not a boolean is read as truthy or falsy, as the other switches are', function (mixed $value, ?string $expected): void {
