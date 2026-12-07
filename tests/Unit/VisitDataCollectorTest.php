@@ -451,18 +451,7 @@ test('it caps a campaign parameter of invalid bytes inside the cap', function ()
 
 /*
  * The visitor's country, read from the `CF-IPCountry` header Cloudflare adds.
- * Trusted proxies are static state on Symfony's Request, so a list set by one
- * test would decide `isFromTrustedProxy()` for every test after it. Each test
- * here starts and ends with the empty list a fresh process has.
  */
-beforeEach(function (): void {
-    Request::setTrustedProxies([], -1);
-});
-
-afterEach(function (): void {
-    Request::setTrustedProxies([], -1);
-    TrustProxies::flushState();
-});
 
 const COUNTRY_TEST_PROXY = '173.245.48.1';
 

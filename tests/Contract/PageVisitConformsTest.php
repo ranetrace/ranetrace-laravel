@@ -25,13 +25,6 @@ beforeEach(function (): void {
     ]);
 });
 
-afterEach(function (): void {
-    // Both outlive a request: the middleware's list and the one it leaves on
-    // Symfony's Request for whatever runs next.
-    TrustProxies::flushState();
-    Request::setTrustedProxies([], -1);
-});
-
 /**
  * A value of exactly $length characters that the collector reads back
  * unchanged from the place $field comes from.

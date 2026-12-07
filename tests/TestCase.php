@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Tests;
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Orchestra\Testbench\TestCase as Orchestra;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
@@ -41,9 +42,15 @@ class TestCase extends Orchestra
         Http::preventStrayRequests();
     }
 
+    /**
+     * Symfony keeps trusted proxies in a static, so a list set by one test
+     * would decide `isFromTrustedProxy()` for every test after it.
+     */
     protected function tearDown(): void
     {
         parent::tearDown();
+
+        Request::setTrustedProxies([], -1);
 
         if ($this->temporaryStoragePath !== null) {
             (new Filesystem)->deleteDirectory($this->temporaryStoragePath);
