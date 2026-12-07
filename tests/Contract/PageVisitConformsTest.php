@@ -99,7 +99,7 @@ test('a visit that carries the country Cloudflare names still conforms to its fi
         ->get('/test-page')
         ->assertOk();
 
-    $country = ((new RanetraceBatchBuffer)->getItems('page_visits', 1)[0]['data'] ?? [])['country_code'] ?? null;
+    $country = onlyBufferedItem('page_visits')['country_code'];
     $field = WireContract::item('page_visits')['fields']['country_code'];
 
     expect($country)->toBe('NL')
