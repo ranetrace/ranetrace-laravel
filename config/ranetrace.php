@@ -130,10 +130,10 @@ return [
         // in the `CF-IPCountry` header of every request it forwards. On by
         // default. The header is believed only when the request came through
         // a proxy the application trusts (Laravel's trusted proxies), because
-        // on an application that is not behind Cloudflare a visitor can send
-        // the header themselves. There is no IP lookup: without Cloudflare in
-        // front, or without trusting it as a proxy, a visit has no country.
-        // Set this to false to send no country at all.
+        // on any other request a visitor can send the header themselves. There
+        // is no IP lookup, and the package cannot tell Cloudflare from another
+        // trusted proxy: behind a trusted proxy that is not Cloudflare a
+        // visitor can set their own country, so set this to false there.
         'country' => [
             'enabled' => env('RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED', true),
         ],

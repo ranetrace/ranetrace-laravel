@@ -78,7 +78,7 @@ A page that is hidden when the beacon is due (a background tab, a prerender) is 
 
 ## Visitor country
 
-A visit carries the visitor's country as `country_code`, two capital letters such as `NL`, when the application runs behind Cloudflare. Cloudflare's edge looks up the country of every request it forwards and puts it in the `CF-IPCountry` header; the package reads that header and nothing else. There is no IP lookup in the package, so without Cloudflare in front a visit has no country.
+A visit carries the visitor's country as `country_code`, two capital letters such as `NL`, when the application runs behind Cloudflare. Cloudflare's edge looks up the country of every request it forwards and puts it in the `CF-IPCountry` header; the package reads that header and nothing else. There is no IP lookup in the package, so without Cloudflare in front a visit has no country, unless another trusted proxy passes on a header the visitor sent. The package cannot tell Cloudflare from another trusted proxy, so switch the country off (below) on an application behind a trusted proxy that is not Cloudflare.
 
 The header is believed only on a request that reached the application through a proxy it trusts, the same trusted proxy list Laravel uses to find the visitor's IP (`$request->isFromTrustedProxy()`). On an application that is not behind Cloudflare a visitor can send the header themselves, so on a request from an untrusted address the country is left empty. Behind Cloudflare, trust its addresses as proxies in `bootstrap/app.php`, which also gives `$request->ip()` the visitor's address instead of Cloudflare's:
 
@@ -92,7 +92,7 @@ The header is believed only on a request that reached the application through a 
 })
 ```
 
-Trusting every address (`at: '*'`) believes the header from anyone who reaches the server directly, so use it only when the server accepts no traffic that bypasses Cloudflare.
+Trusting every address (`at: '*'`) believes the header from anyone who reaches the server directly, so use it only when the server accepts no traffic that bypasses Cloudflare. When the application configures no trusted proxies, Laravel itself trusts every address on Laravel Cloud, on Vapor's `on-vapor.com` hosts and on Forge's `on-forge.com` hosts.
 
 The value is checked before it is sent: it must be exactly two letters A to Z after trimming, and is sent in capitals. Cloudflare's `XX` (country unknown) and `T1` (Tor) are sent as no country, and so is anything else malformed. A bad header never drops the visit.
 
@@ -163,7 +163,7 @@ Requests from the same IP and the same browser to the same path are throttled to
 
 Each page visit includes:
 - Path, referrer, and UTM parameters (source, medium, campaign, term, content)
-- Country, as Cloudflare's two-letter code, only behind Cloudflare and only from a trusted proxy (see *Visitor country* above)
+- Country, as Cloudflare's two-letter code, only from a trusted proxy (see *Visitor country* above)
 - Device type (mobile, tablet, desktop, console); an iPad on iPadOS 13 or later is counted as desktop, because its browser sends a Mac user agent
 - Browser detection (Chrome, Firefox, Safari, Edge, Opera, etc.)
 - Privacy-safe user agent hash and daily-rotating session ID hash
