@@ -335,7 +335,7 @@ test('the middleware never lets a capture failure 500 the request (failure isola
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
-test('the queued and the buffered visit carry no raw IP, and only the hash of the user agent ships', function (): void {
+test('the queued and the buffered visit carry no raw IP or user agent, only the hash of the user agent', function (): void {
     Bus::fake();
 
     $this->withHeaders([
@@ -354,8 +354,31 @@ test('the queued and the buffered visit carry no raw IP, and only the hash of th
 
         return ! array_key_exists('ip', $raw)
             && ! array_key_exists('ip', $buffered)
+            && ! array_key_exists('user_agent', $raw)
             && ! array_key_exists('user_agent', $buffered)
+            && array_key_exists('user_agent_hash', $raw)
             && array_key_exists('user_agent_hash', $buffered);
+    });
+});
+
+test('the queued and the buffered visit carry the raw user agent while the debug switch preserves it', function (): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.debug.preserve_user_agent' => true]);
+
+    $userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36';
+
+    $this->withHeaders([
+        'User-Agent' => $userAgent,
+        'Accept' => 'text/html',
+        'Accept-Language' => 'en-US',
+    ])->get('/');
+
+    Bus::assertDispatched(HandlePageVisitJob::class, function ($job) use ($userAgent): bool {
+        $raw = $job->getVisitData();
+        $buffered = (new ReflectionMethod($job, 'filterPayload'))->invoke($job, $raw);
+
+        return ($raw['user_agent'] ?? null) === $userAgent
+            && ($buffered['user_agent'] ?? null) === $userAgent;
     });
 });
 

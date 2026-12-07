@@ -33,14 +33,13 @@ test('it collects basic visit data', function (): void {
 
     expect($data)->toHaveKeys([
         'path',
-        'user_agent',
         'user_agent_hash',
         'referrer',
         'device_type',
         'browser_name',
         'session_id_hash',
         'timestamp',
-    ]);
+    ])->not->toHaveKey('user_agent');
 
     expect($data['path'])->toBe('/test-page');
     expect($data['referrer'])->toBe('https://google.com');

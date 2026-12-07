@@ -94,6 +94,9 @@ test('ranetrace:test-analytics still clears min_human_score once repeated runs t
 });
 
 test('ranetrace:test-analytics sends a user agent the middleware would not filter as a bot', function (): void {
+    // The queued visit holds the raw user agent only under the debug switch.
+    Config::set('ranetrace.website_analytics.debug.preserve_user_agent', true);
+
     $this->artisan('ranetrace:test-analytics')->assertSuccessful();
 
     $userAgent = dispatchedTestVisit()['user_agent'];

@@ -41,7 +41,7 @@ class VisitDataCollector
     /**
      * @return array{
      *     path: mixed,
-     *     user_agent: string|null,
+     *     user_agent?: string|null,
      *     user_agent_hash: string|null,
      *     referrer: mixed,
      *     device_type: string|null,
@@ -96,7 +96,12 @@ class VisitDataCollector
                 $scrubber->scrubDeep(Utf8::repair(rawurldecode($scrubber->scrubPathSegments($path, $sensitiveValues)))),
                 self::MAX_PATH_LENGTH,
             ),
-            'user_agent' => Utf8::repairNullable($userAgent),
+            // The raw user agent only under the debug switch that sends it:
+            // the visit is handed to the queue, which stores it until the job
+            // runs and keeps it with a failed job.
+            ...(config('ranetrace.website_analytics.debug.preserve_user_agent', false)
+                ? ['user_agent' => Utf8::repairNullable($userAgent)]
+                : []),
             'user_agent_hash' => $fingerprints->generateUserAgentHash($userAgent),
 
             // The URL scrub is applied outside scrubDeep(), which URL-scrubs
