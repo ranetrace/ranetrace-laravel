@@ -80,17 +80,18 @@ A page that is hidden when the beacon is due (a background tab, a prerender) is 
 
 A visit carries the visitor's country as `country_code`, two capital letters such as `NL`, when the application runs behind Cloudflare. Cloudflare's edge looks up the country of every request it forwards and puts it in the `CF-IPCountry` header; the package reads that header and nothing else. There is no IP lookup in the package, so without Cloudflare in front a visit has no country, unless another trusted proxy passes on a header the visitor sent. The package cannot tell Cloudflare from another trusted proxy, so switch the country off (below) on an application behind a trusted proxy that is not Cloudflare.
 
-The header is believed only on a request that reached the application through a proxy it trusts, the same trusted proxy list Laravel uses to find the visitor's IP (`$request->isFromTrustedProxy()`). On an application that is not behind Cloudflare a visitor can send the header themselves, so on a request from an untrusted address the country is left empty. Behind Cloudflare, trust its addresses as proxies in `bootstrap/app.php`, which also gives `$request->ip()` the visitor's address instead of Cloudflare's:
+The header is believed only on a request that reached the application through a proxy it trusts, the same trusted proxy list Laravel uses to find the visitor's IP (`$request->isFromTrustedProxy()`). On an application that is not behind Cloudflare a visitor can send the header themselves, so on a request from an untrusted address the country is left empty. Behind Cloudflare, trust its addresses as proxies, which also gives `$request->ip()` the visitor's address instead of Cloudflare's. Cloudflare changes its ranges now and then, so a list typed into `bootstrap/app.php` goes stale, and a request from a range it misses carries no country. The `ranetrace/laravel-cloudflare` package keeps the list current and trusts it through one middleware in `bootstrap/app.php`:
 
 ```php
+use Illuminate\Http\Middleware\TrustProxies;
+use Ranetrace\LaravelCloudflare\Http\Middleware\TrustCloudflareProxies;
+
 ->withMiddleware(function (Middleware $middleware) {
-    $middleware->trustProxies(at: [
-        '173.245.48.0/20',
-        '103.21.244.0/22',
-        // ...and every other range Cloudflare publishes at https://www.cloudflare.com/ips/
-    ]);
+    $middleware->replace(TrustProxies::class, TrustCloudflareProxies::class);
 })
 ```
+
+Install it with `composer require ranetrace/laravel-cloudflare` and schedule its `cloudflare:refresh` command; its `laravel-cloudflare-setup` skill has the steps. Without the package, pass the ranges Cloudflare publishes at https://www.cloudflare.com/ips/ to `$middleware->trustProxies(at: [...])` and keep them current yourself.
 
 Trusting every address (`at: '*'`) believes the header from anyone who reaches the server directly, so use it only when the server accepts no traffic that bypasses Cloudflare. When the application configures no trusted proxies, Laravel itself trusts every address on Laravel Cloud, on Vapor's `on-vapor.com` hosts and on Forge's `on-forge.com` hosts.
 
