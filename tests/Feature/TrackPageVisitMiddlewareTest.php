@@ -335,7 +335,7 @@ test('the middleware never lets a capture failure 500 the request (failure isola
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
-test('the buffered visit payload strips the raw ip and user agent (T4)', function (): void {
+test('the queued and the buffered visit carry no raw IP, and only the hash of the user agent ships', function (): void {
     Bus::fake();
 
     $this->withHeaders([
@@ -352,9 +352,10 @@ test('the buffered visit payload strips the raw ip and user agent (T4)', functio
         $filterPayload = new ReflectionMethod($job, 'filterPayload');
         $buffered = $filterPayload->invoke($job, $raw);
 
-        return array_key_exists('ip', $raw)                 // collected internally
-            && ! array_key_exists('ip', $buffered)          // but never buffered/sent
-            && ! array_key_exists('user_agent', $buffered); // only user_agent_hash ships
+        return ! array_key_exists('ip', $raw)
+            && ! array_key_exists('ip', $buffered)
+            && ! array_key_exists('user_agent', $buffered)
+            && array_key_exists('user_agent_hash', $buffered);
     });
 });
 

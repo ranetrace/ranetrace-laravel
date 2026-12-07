@@ -41,7 +41,6 @@ class VisitDataCollector
     /**
      * @return array{
      *     path: mixed,
-     *     ip: string|null,
      *     user_agent: string|null,
      *     user_agent_hash: string|null,
      *     referrer: mixed,
@@ -97,9 +96,6 @@ class VisitDataCollector
                 $scrubber->scrubDeep(Utf8::repair(rawurldecode($scrubber->scrubPathSegments($path, $sensitiveValues)))),
                 self::MAX_PATH_LENGTH,
             ),
-            // Read by nothing after this point: the page visit job's allow-list
-            // drops it, so no IP address is buffered or sent.
-            'ip' => $request->ip(),
             'user_agent' => Utf8::repairNullable($userAgent),
             'user_agent_hash' => $fingerprints->generateUserAgentHash($userAgent),
 
