@@ -64,6 +64,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['User agent min length', config('ranetrace.website_analytics.user_agent.min_length', 10)],
                 ['User agent max length', config('ranetrace.website_analytics.user_agent.max_length', 1000)],
                 ['Excluded paths', count(config('ranetrace.website_analytics.excluded_paths', [])).' path(s)'],
+                ['Visitor country from Cloudflare', config('ranetrace.website_analytics.country.enabled', true) ? '✅ Yes' : '❌ No'],
             ]
         );
 

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
@@ -22,6 +23,13 @@ beforeEach(function (): void {
         // the assertion reads it.
         'ranetrace.website_analytics.queue' => false,
     ]);
+});
+
+afterEach(function (): void {
+    // Both outlive a request: the middleware's list and the one it leaves on
+    // Symfony's Request for whatever runs next.
+    TrustProxies::flushState();
+    Request::setTrustedProxies([], -1);
 });
 
 /**
@@ -89,4 +97,19 @@ test('the page visit job allow-lists every field its endpoint declares except th
     $declared = ContractFields::topLevelKeys(WireContract::item('page_visits')['fields']);
 
     expect($allowed)->toEqualCanonicalizing(array_values(array_diff($declared, ['url'])));
+});
+
+test('a visit that carries the country Cloudflare names still conforms to its field', function (): void {
+    TrustProxies::at('*');
+
+    $this->withHeaders(humanBrowserHeaders() + ['CF-IPCountry' => 'nl'])
+        ->get('/test-page')
+        ->assertOk();
+
+    $country = ((new RanetraceBatchBuffer)->getItems('page_visits', 1)[0]['data'] ?? [])['country_code'] ?? null;
+    $field = WireContract::item('page_visits')['fields']['country_code'];
+
+    expect($country)->toBe('NL')
+        ->and(mb_strlen($country))->toBe($field['size'])
+        ->and(preg_match($field['pattern'], $country))->toBe(1);
 });

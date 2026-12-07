@@ -97,7 +97,9 @@ class VisitDataCollector
                 $scrubber->scrubDeep(Utf8::repair(rawurldecode($scrubber->scrubPathSegments($path, $sensitiveValues)))),
                 self::MAX_PATH_LENGTH,
             ),
-            'ip' => $request->ip(), // Only used internally to resolve geo
+            // Read by nothing after this point: the page visit job's allow-list
+            // drops it, so no IP address is buffered or sent.
+            'ip' => $request->ip(),
             'user_agent' => Utf8::repairNullable($userAgent),
             'user_agent_hash' => $fingerprints->generateUserAgentHash($userAgent),
 
@@ -118,7 +120,7 @@ class VisitDataCollector
             'utm_content' => self::campaignParameter($request, 'utm_content'),
             'utm_term' => self::campaignParameter($request, 'utm_term'),
 
-            'country_code' => self::resolveCountryFromIp($request->ip()),
+            'country_code' => self::countryCode($request),
 
             // Carbon rather than the generator's own clock, so a host (or a
             // test) that freezes time sees the frozen day boundary.
@@ -169,10 +171,35 @@ class VisitDataCollector
         return BrowserIdentity::fromUserAgent($userAgent)->name ?? 'Other';
     }
 
-    protected static function resolveCountryFromIp(?string $ip): ?string
+    /**
+     * The visitor's country as the two capital letters Cloudflare's edge puts
+     * in `CF-IPCountry`, or null. The header is believed only on a request that
+     * came through a proxy the application trusts: on any other request the
+     * visitor could have sent it. `XX` is Cloudflare's "unknown" and `T1` (Tor)
+     * is no country, so neither is reported.
+     */
+    protected static function countryCode(Request $request): ?string
     {
-        // Country resolution not implemented yet
-        // Future implementation would go here to resolve country from IP address
-        return null;
+        if (! config('ranetrace.website_analytics.country.enabled', true) || ! $request->isFromTrustedProxy()) {
+            return null;
+        }
+
+        $values = $request->headers->all('CF-IPCountry');
+
+        if (count($values) !== 1 || ! is_string($values[0])) {
+            return null;
+        }
+
+        $country = mb_trim($values[0], encoding: 'UTF-8');
+
+        // Checked before upper-casing, because Unicode upper-cases some
+        // letters outside ASCII into ASCII ones (`ı` to `I`, `ſ` to `S`).
+        if (preg_match('/^[A-Za-z]{2}$/D', $country) !== 1) {
+            return null;
+        }
+
+        $country = mb_strtoupper($country, 'UTF-8');
+
+        return $country === 'XX' ? null : $country;
     }
 }

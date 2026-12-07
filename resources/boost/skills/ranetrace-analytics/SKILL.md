@@ -1,19 +1,19 @@
 ---
 name: ranetrace-analytics
-description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, path filtering, and custom request filters.
+description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, the visitor country from Cloudflare, path filtering, and custom request filters.
 ---
 
 # Ranetrace website analytics
 
 ## When to use this skill
 
-Use this skill when setting up website analytics, configuring bot detection, turning on the human-verification beacon, excluding paths from tracking, or implementing custom request filters.
+Use this skill when setting up website analytics, configuring bot detection, turning on the human-verification beacon, getting the visitor's country behind Cloudflare, excluding paths from tracking, or implementing custom request filters.
 
 ## How it works
 
 The `TrackPageVisit` middleware is auto-registered on the `web` middleware group when both `RANETRACE_ENABLED` and `RANETRACE_WEBSITE_ANALYTICS_ENABLED` are `true`. No manual middleware registration is needed.
 
-Analytics is privacy-first: no cookies, no fingerprinting, no consent banner, and an optional beacon that sends one opaque token and nothing else. Visitors are identified only by **salted, one-way HMAC hashes**: a user-agent hash and a daily-rotating session-id hash (IP + user agent + date, keyed by a per-install salt), never raw identifiers and never across sites. The raw IP and user agent are used transiently on the server and are not sent (unless `debug.preserve_user_agent` is enabled for local debugging).
+Analytics is privacy-first: no cookies, no fingerprinting, no consent banner, and an optional beacon that sends one opaque token and nothing else. Visitors are identified only by **salted, one-way HMAC hashes**: a user-agent hash and a daily-rotating session-id hash (IP + user agent + date, keyed by a per-install salt), never raw identifiers and never across sites. The raw IP and user agent are used transiently on the server and are not sent (unless `debug.preserve_user_agent` is enabled for local debugging). The visitor's country is the two-letter code Cloudflare's edge already put on the request; no IP address is looked up or sent for it.
 
 ## Configuration
 
@@ -45,6 +45,9 @@ Analytics is privacy-first: no cookies, no fingerprinting, no consent banner, an
         'delay_ms' => env('RANETRACE_WEBSITE_ANALYTICS_BEACON_DELAY_MS', 0),
         'throttle' => env('RANETRACE_WEBSITE_ANALYTICS_BEACON_THROTTLE', '120,1'),
     ],
+    'country' => [
+        'enabled' => env('RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED', true),
+    ],
 ],
 ```
 
@@ -72,6 +75,34 @@ Two constraints:
 A page that is hidden when the beacon is due (a background tab, a prerender) is waited on, and the beacon posts once it is shown. Leaving the page posts too, once it has been visible, so a non-zero `delay_ms` never drops a visitor who leaves before it elapses. Prerenders and background tabs are filtered by the visibility check, not by the delay, which is why `delay_ms` defaults to 0: a delay is a minimum time on page. One gap remains by design: a page opened in a background tab and first looked at after `wait_seconds` is reported unverified, because the visit job has already run.
 
 `wait_seconds` is how long the visit is held before it is reported; the mark outlives it by a minute so a busy queue running the job late does not read a beacon that did arrive as absent.
+
+## Visitor country
+
+A visit carries the visitor's country as `country_code`, two capital letters such as `NL`, when the application runs behind Cloudflare. Cloudflare's edge looks up the country of every request it forwards and puts it in the `CF-IPCountry` header; the package reads that header and nothing else. There is no IP lookup in the package, so without Cloudflare in front a visit has no country.
+
+The header is believed only on a request that reached the application through a proxy it trusts, the same trusted proxy list Laravel uses to find the visitor's IP (`$request->isFromTrustedProxy()`). On an application that is not behind Cloudflare a visitor can send the header themselves, so on a request from an untrusted address the country is left empty. Behind Cloudflare, trust its addresses as proxies in `bootstrap/app.php`, which also gives `$request->ip()` the visitor's address instead of Cloudflare's:
+
+```php
+->withMiddleware(function (Middleware $middleware) {
+    $middleware->trustProxies(at: [
+        '173.245.48.0/20',
+        '103.21.244.0/22',
+        // ...and every other range Cloudflare publishes at https://www.cloudflare.com/ips/
+    ]);
+})
+```
+
+Trusting every address (`at: '*'`) believes the header from anyone who reaches the server directly, so use it only when the server accepts no traffic that bypasses Cloudflare.
+
+The value is checked before it is sent: it must be exactly two letters A to Z after trimming, and is sent in capitals. Cloudflare's `XX` (country unknown) and `T1` (Tor) are sent as no country, and so is anything else malformed. A bad header never drops the visit.
+
+The country is on by default. Switch it off with:
+
+```env
+RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED=false
+```
+
+A config published before this setting existed needs no edit: the package lays its own defaults under a published config, so the country is on there too and the env variable above still switches it off. Setting `'country' => ['enabled' => false]` under `website_analytics` in the published file switches it off as well.
 
 ## Excluded paths
 
@@ -132,6 +163,7 @@ Requests from the same IP and the same browser to the same path are throttled to
 
 Each page visit includes:
 - Path, referrer, and UTM parameters (source, medium, campaign, term, content)
+- Country, as Cloudflare's two-letter code, only behind Cloudflare and only from a trusted proxy (see *Visitor country* above)
 - Device type (mobile, tablet, desktop, console); an iPad on iPadOS 13 or later is counted as desktop, because its browser sends a Mac user agent
 - Browser detection (Chrome, Firefox, Safari, Edge, Opera, etc.)
 - Privacy-safe user agent hash and daily-rotating session ID hash

@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Added
+- **A page visit carries the visitor's country when the application runs behind Cloudflare.** Every visit was sent with `country_code` null. Cloudflare's edge puts the visitor's country in the `CF-IPCountry` header of every request it forwards, and the package now reads it: a visit carries two capital letters such as `NL`. The header is believed only on a request that reached the application through a proxy it trusts, the trusted proxy list Laravel also uses to find the visitor's IP, because on an application that is not behind Cloudflare a visitor can send the header themselves. A request from any other address carries no country. The value must be exactly two letters A to Z after trimming. Cloudflare's `XX` (country unknown) and `T1` (Tor) are sent as no country, and so is a malformed or repeated header, which never drops the visit. There is no IP lookup, and no IP address leaves the application. On by default, under the new `website_analytics.country.enabled`. Nothing to do on upgrade: a config published before this release needs no edit, since the package lays its defaults under it, and the country arrives once the application trusts Cloudflare as a proxy. To keep it off, set `RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED=false`
+
 ## [1.10.0] - 2026-12-04
 
 Requires `ranetrace/ranetrace-php` 1.9.0 or later. This release rests on that one for the per-item byte budget, which now takes this package's internal log, for the cut of an over-budget error, and for the readers of the JavaScript error sample rate, breadcrumb count and ignore list (`JavaScript\SampleRate`, `JavaScript\MaxBreadcrumbs`, `JavaScript\IgnoredErrors`). An older core has none of them.

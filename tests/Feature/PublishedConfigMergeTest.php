@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Arr;
 
 afterEach(function (): void {
-    unset($_SERVER['RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED']);
+    unset($_SERVER['RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED'], $_SERVER['RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED']);
 });
 
 /**
@@ -48,6 +48,22 @@ test('a published config that predates the beacon still reads its env var', func
     expect(config('ranetrace.website_analytics.beacon.enabled'))->toBeTrue()
         ->and(config('ranetrace.website_analytics.min_human_score'))->toBe(70)
         ->and(config('ranetrace.website_analytics.bot_detection.require_client_hints'))->toBeTrue();
+});
+
+test('a published config that predates the country switch reads the country, and its env var still switches it off', function (): void {
+    registerWithPublishedConfig([
+        'website_analytics' => ['enabled' => true],
+    ]);
+
+    expect(config('ranetrace.website_analytics.country.enabled'))->toBeTrue();
+
+    $_SERVER['RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED'] = 'false';
+
+    registerWithPublishedConfig([
+        'website_analytics' => ['enabled' => true],
+    ]);
+
+    expect(config('ranetrace.website_analytics.country.enabled'))->toBeFalse();
 });
 
 test('a published value beats the env var the package would read', function (): void {

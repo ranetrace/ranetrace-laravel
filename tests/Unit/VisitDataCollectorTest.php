@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
@@ -446,4 +447,172 @@ test('it caps a campaign parameter of invalid bytes inside the cap', function ()
 
     expect(mb_strlen($campaign))->toBe(255)
         ->and($campaign)->toBe(str_repeat("\u{FFFD}", 255));
+});
+
+/*
+ * The visitor's country, read from the `CF-IPCountry` header Cloudflare adds.
+ * Trusted proxies are static state on Symfony's Request, so a list set by one
+ * test would decide `isFromTrustedProxy()` for every test after it. Each test
+ * here starts and ends with the empty list a fresh process has.
+ */
+beforeEach(function (): void {
+    Request::setTrustedProxies([], -1);
+});
+
+afterEach(function (): void {
+    Request::setTrustedProxies([], -1);
+    TrustProxies::flushState();
+});
+
+const COUNTRY_TEST_PROXY = '173.245.48.1';
+
+/**
+ * A request from $peer that carries $country as its `CF-IPCountry` header, or
+ * no such header when null. $peer is the proxy the tests trust unless a test
+ * passes another address.
+ *
+ * @param  string|list<string>|null  $country
+ */
+function requestWithCountry(string|array|null $country, string $peer = COUNTRY_TEST_PROXY): Request
+{
+    $request = Request::create('https://example.com/pricing', 'GET');
+    $request->headers->set('User-Agent', 'Mozilla/5.0');
+    $request->server->set('REMOTE_ADDR', $peer);
+
+    if ($country !== null) {
+        $request->headers->set('CF-IPCountry', $country);
+    }
+
+    return $request;
+}
+
+/**
+ * The country code the collector reports for $request.
+ */
+function countryCodeFor(Request $request): ?string
+{
+    return VisitDataCollector::collect($request)['country_code'];
+}
+
+/**
+ * Trust the proxy the country tests send their requests from.
+ */
+function trustCountryTestProxy(): void
+{
+    Request::setTrustedProxies([COUNTRY_TEST_PROXY], Request::HEADER_X_FORWARDED_FOR);
+}
+
+test('it reports the country Cloudflare names on a request from a trusted proxy, in capitals', function (): void {
+    trustCountryTestProxy();
+
+    expect(countryCodeFor(requestWithCountry('nl')))->toBe('NL')
+        ->and(countryCodeFor(requestWithCountry('DE')))->toBe('DE');
+});
+
+test('it reports no country when the request did not come through a trusted proxy', function (): void {
+    trustCountryTestProxy();
+
+    expect(countryCodeFor(requestWithCountry('NL', peer: '203.0.113.9')))->toBeNull();
+});
+
+test('it reports no country when no proxy is trusted at all', function (): void {
+    expect(countryCodeFor(requestWithCountry('NL')))->toBeNull();
+});
+
+test('it reports no country for a header value that is not two letters naming a country', function (string|array $country): void {
+    trustCountryTestProxy();
+
+    $data = VisitDataCollector::collect(requestWithCountry($country));
+
+    expect($data['country_code'])->toBeNull()
+        ->and(json_encode($data))->toBeString();
+})->with([
+    'unknown country' => ['XX'],
+    'unknown country in lower case' => ['xx'],
+    'Tor' => ['T1'],
+    'empty' => [''],
+    'only whitespace' => ['  '],
+    'three letters' => ['NLD'],
+    'a letter and a digit' => ['N1'],
+    'one letter' => ['N'],
+    'a space inside' => ['N L'],
+    'non-ASCII letters' => ['ÑL'],
+    'a dotless i, which upper-cases to an ASCII I' => ['ıt'],
+    'a long s, which upper-cases to an ASCII S' => ['ſe'],
+    'a byte that is not UTF-8' => ["\xD1L"],
+    'two values joined by a comma' => ['NL, DE'],
+    'a repeated header' => [['NL', 'DE']],
+]);
+
+test('it reports no country when the header is absent', function (): void {
+    trustCountryTestProxy();
+
+    expect(countryCodeFor(requestWithCountry(null)))->toBeNull();
+});
+
+test('it reports no country while the country switch is off', function (): void {
+    trustCountryTestProxy();
+    config(['ranetrace.website_analytics.country.enabled' => false]);
+
+    expect(countryCodeFor(requestWithCountry('NL')))->toBeNull();
+});
+
+test('it trims whitespace around the header value', function (): void {
+    trustCountryTestProxy();
+
+    expect(countryCodeFor(requestWithCountry(" nl\t")))->toBe('NL');
+});
+
+test('it reads the header the way a web server hands it over, whatever its case on the wire', function (): void {
+    trustCountryTestProxy();
+
+    $request = Request::create('https://example.com/pricing', 'GET', server: [
+        'REMOTE_ADDR' => COUNTRY_TEST_PROXY,
+        'HTTP_USER_AGENT' => 'Mozilla/5.0',
+        'HTTP_CF_IPCOUNTRY' => 'fr',
+    ]);
+    $lowerCased = requestWithCountry(null);
+    $lowerCased->headers->set('cf-ipcountry', 'be');
+
+    expect(countryCodeFor($request))->toBe('FR')
+        ->and(countryCodeFor($lowerCased))->toBe('BE');
+});
+
+test('it reads the country behind Laravel\'s TrustProxies middleware trusting every proxy, and not behind one trusting none', function (): void {
+    $countryBehind = static function (array|string|null $proxies): ?string {
+        TrustProxies::flushState();
+
+        if ($proxies !== null) {
+            TrustProxies::at($proxies);
+        }
+
+        return (new TrustProxies)->handle(
+            requestWithCountry('nl', peer: '198.51.100.7'),
+            static fn (Request $request): ?string => countryCodeFor($request),
+        );
+    };
+
+    expect($countryBehind('*'))->toBe('NL')
+        ->and($countryBehind(null))->toBeNull();
+});
+
+test('a switch value that is not a boolean is read as truthy or falsy, as the other switches are', function (mixed $value, ?string $expected): void {
+    trustCountryTestProxy();
+    config(['ranetrace.website_analytics.country.enabled' => $value]);
+
+    expect(countryCodeFor(requestWithCountry('NL')))->toBe($expected);
+})->with([
+    'the string 1' => ['1', 'NL'],
+    'the string true' => ['true', 'NL'],
+    'the string 0' => ['0', null],
+    'an empty string' => ['', null],
+    'null' => [null, null],
+]);
+
+test('a config without the country switch reads the country, as a published config from before the switch does', function (): void {
+    trustCountryTestProxy();
+    config(['ranetrace.website_analytics' => array_diff_key(config('ranetrace.website_analytics'), ['country' => true])]);
+
+    expect(config()->has('ranetrace.website_analytics.country'))->toBeFalse()
+        ->and(countryCodeFor(requestWithCountry('NL')))->toBe('NL');
 });

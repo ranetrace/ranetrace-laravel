@@ -126,6 +126,18 @@ return [
             'throttle' => env('RANETRACE_WEBSITE_ANALYTICS_BEACON_THROTTLE', '120,1'),
         ],
 
+        // The visitor's country, as the two-letter code Cloudflare's edge puts
+        // in the `CF-IPCountry` header of every request it forwards. On by
+        // default. The header is believed only when the request came through
+        // a proxy the application trusts (Laravel's trusted proxies), because
+        // on an application that is not behind Cloudflare a visitor can send
+        // the header themselves. There is no IP lookup: without Cloudflare in
+        // front, or without trusting it as a proxy, a visit has no country.
+        // Set this to false to send no country at all.
+        'country' => [
+            'enabled' => env('RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED', true),
+        ],
+
         'extra_bot_user_agents' => [
             // 'YourCustomMonitor/',
         ],
