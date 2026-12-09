@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Changed
+- **The Boost guideline and the analytics skill no longer say website analytics needs "no consent banner".** That is a legal conclusion, and whether consent is needed depends on more than cookies and on the visitor's country. Both now say what the package does (no cookies and no browser fingerprinting; the skill adds that nothing is stored in the browser), which is what lets analytics run without a cookie banner. The skill tells an agent to leave the conclusion to the user. An application picks the new text up on its next `boost:update`.
+
 ## [1.11.0] - 2026-12-07
 
 ### Added
