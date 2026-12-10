@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel\Tests;
 
+use Closure;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Orchestra\Testbench\TestCase as Orchestra;
@@ -22,6 +24,16 @@ class TestCase extends Orchestra
      * @var array<string, mixed>
      */
     public array $configOverrides = [];
+
+    /**
+     * Runs in getEnvironmentSetUp(), so after every provider has registered and
+     * before any has booted. Set it then call reloadApplication() to exercise
+     * behavior that depends on what the application had already built by the
+     * time the package booted.
+     *
+     * @var (Closure(Application): void)|null
+     */
+    public ?Closure $beforeBoot = null;
 
     /**
      * This test's own storage directory, created in getEnvironmentSetUp() and
@@ -127,6 +139,10 @@ class TestCase extends Orchestra
         // Apply per-test overrides last so they take precedence.
         foreach ($this->configOverrides as $key => $value) {
             $app['config']->set($key, $value);
+        }
+
+        if ($this->beforeBoot !== null) {
+            ($this->beforeBoot)($app);
         }
     }
 

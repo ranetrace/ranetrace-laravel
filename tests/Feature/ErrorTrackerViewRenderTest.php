@@ -418,6 +418,58 @@ test('the directive renders the beacon into a host page', function (): void {
 });
 
 /*
+ * The directive is registered when the Blade compiler is built, not when the
+ * package boots, so the package never builds the compiler itself. It has to be
+ * there whichever of the two came first.
+ */
+
+/**
+ * Render the directive in a host page no earlier run has compiled.
+ *
+ * Blade keeps the compiled copy of a rendered string in the skeleton's storage,
+ * which every run shares, and a compiled copy has the directive expanded
+ * already: it renders the scripts whether or not this application's compiler
+ * knows the directive.
+ */
+function renderDirectiveInUncompiledPage(): string
+{
+    return Blade::render(
+        '<html><body data-run="'.uniqid('', true).'">@ranetraceErrorTracking</body></html>',
+        deleteCachedView: true,
+    );
+}
+
+test('booting the package builds no blade compiler, and the first view that builds one renders the directive', function (): void {
+    config(['ranetrace.website_analytics.beacon.enabled' => true]);
+    request()->attributes->set('ranetrace_view_token', '3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
+
+    expect(app()->resolved('blade.compiler'))->toBeFalse()
+        ->and(renderDirectiveInUncompiledPage())
+        ->toContain(captureScriptMarker())
+        ->toContain(beaconMarker());
+});
+
+test('the directive renders when the blade compiler was built before the package booted', function (): void {
+    $directivesBeforeBoot = null;
+
+    $this->beforeBoot = function ($app) use (&$directivesBeforeBoot): void {
+        $directivesBeforeBoot = $app->make('blade.compiler')->getCustomDirectives();
+    };
+    $this->reloadApplication();
+
+    config([
+        'ranetrace.javascript_errors.enabled' => true,
+        'ranetrace.website_analytics.beacon.enabled' => true,
+    ]);
+    request()->attributes->set('ranetrace_view_token', '3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
+
+    expect($directivesBeforeBoot)->toBeArray()->not->toHaveKey('ranetraceErrorTracking')
+        ->and(renderDirectiveInUncompiledPage())
+        ->toContain(captureScriptMarker())
+        ->toContain(beaconMarker());
+});
+
+/*
  * What the two views send to a browser, and what they must not send with it.
  *
  * These scripts are inlined into every page view of every site that installs the
