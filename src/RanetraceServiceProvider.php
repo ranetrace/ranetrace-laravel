@@ -7,8 +7,8 @@ namespace Ranetrace\Laravel;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Commands\RanetraceAnalyticsTestCommand;
 use Ranetrace\Laravel\Commands\RanetraceErrorTestCommand;
@@ -253,10 +253,19 @@ class RanetraceServiceProvider extends ServiceProvider
             ->name('ranetrace.analytics.verify');
     }
 
+    /**
+     * Registered once the Blade compiler resolves, never by resolving it here.
+     * An application whose compiled view directory is missing cannot build the
+     * compiler, yet still answers whatever renders no view: JSON routes, the
+     * health route for a JSON probe, Artisan commands. Building the compiler
+     * at boot would take those down too.
+     */
     protected function registerBladeDirectives(): void
     {
-        Blade::directive('ranetraceErrorTracking', function () {
-            return "<?php echo view('ranetrace::error-tracker')->render(); ?>";
+        $this->callAfterResolving('blade.compiler', function (BladeCompiler $blade): void {
+            $blade->directive('ranetraceErrorTracking', function () {
+                return "<?php echo view('ranetrace::error-tracker')->render(); ?>";
+            });
         });
     }
 

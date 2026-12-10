@@ -9,6 +9,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 ### Changed
 - **The Boost guideline and the analytics skill no longer say website analytics needs "no consent banner".** That is a legal conclusion, and whether consent is needed depends on more than cookies and on the visitor's country. Both now say what the package does (no cookies and no browser fingerprinting; the skill adds that nothing is stored in the browser), which is what lets analytics run without a cookie banner. The skill tells an agent to leave the conclusion to the user. An application picks the new text up on its next `boost:update`.
 
+### Fixed
+- **The package no longer builds the Blade compiler when the application boots.** It registered `@ranetraceErrorTracking` through the `Blade` facade in its service provider, which builds the compiler on every boot. In an application whose compiled view directory is missing, or whose `VIEW_COMPILED_PATH` is empty, the compiler cannot be built ("Please provide a valid cache path."). With the package installed that failure reached every request and every Artisan command, also the ones that render no view: a JSON route, the health route for a probe that asks for JSON, `queue:work`, `ranetrace:work`. Without the package those keep working. The directive is now registered when the compiler is first built, by a view or by another package, and at once when something built it before the package booted. Such an application is back to failing only where a view is rendered, and the errors of those pages reach Ranetrace while it lasts, since the queue worker and `ranetrace:work` run again. Nothing to do on upgrade: the directive renders what it rendered, and compiled views stay valid
+
 ## [1.11.0] - 2026-12-07
 
 ### Added
