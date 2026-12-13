@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Changed
+- **The error tracking skill names push and webhook channels.** An account's notification channels on the hosted MCP server now include a browser that allowed push notifications and a webhook that posts each alert as signed JSON to the owner's own endpoint. The skill lists both beside email, Slack, Discord, Microsoft Teams and Telegram, so an agent reading `GetNotificationRulesTool` knows what those channel types are.
+
 ## [1.11.1] - 2026-12-10
 
 ### Changed
