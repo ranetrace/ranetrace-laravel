@@ -38,6 +38,10 @@
     verified. HTTP clients and headless fetchers never reach this code at all,
     and a hidden prerender is filtered by the visibility checks below.
 
+    It does not tell a person from automation that drives a real browser: a
+    headless Chrome runs this like any browser and is verified too. Those are
+    kept out by where they run, in `DataCenterRanges`.
+
     It starts at once rather than on `load`. The directive sits before
     `</body>`, so the document is parsed by the time this runs, and waiting for
     every image and font to arrive was a minimum time on page: a visitor who
