@@ -212,6 +212,70 @@ function useBatchCacheStoreWhoseAddThrows(): void
 }
 
 /**
+ * Make Ranetrace's cache store one that throws on every read and write, the
+ * way a store that is down or not migrated yet answers.
+ */
+function useBatchCacheStoreThatThrows(): void
+{
+    Cache::extend('ranetrace-throws', fn () => Cache::repository(new class extends ArrayStore
+    {
+        public function get($key): mixed
+        {
+            throw new RuntimeException('cache backend unavailable');
+        }
+
+        public function put($key, $value, $seconds): bool
+        {
+            throw new RuntimeException('cache backend unavailable');
+        }
+
+        public function add($key, $value, $seconds): bool
+        {
+            throw new RuntimeException('cache backend unavailable');
+        }
+    }));
+    Config::set('cache.stores.throws', ['driver' => 'ranetrace-throws']);
+    Config::set('ranetrace.batch.cache_driver', 'throws');
+}
+
+/**
+ * A data center range list in the shape `GET /data-center-ranges` answers
+ * with.
+ *
+ * @param  list<mixed>  $ipv4
+ * @param  list<mixed>  $ipv6
+ * @return array<string, mixed>
+ */
+function dataCenterRangeList(array $ipv4, array $ipv6 = [], string $version = '0123456789abcdef'): array
+{
+    return [
+        'success' => true,
+        'version' => $version,
+        'generated_at' => '2026-12-17T06:00:00+00:00',
+        'ipv4' => $ipv4,
+        'ipv6' => $ipv6,
+    ];
+}
+
+/**
+ * This machine's copy of the data center range list, under the test's own
+ * storage directory.
+ */
+function localDataCenterCopyPath(): string
+{
+    return storage_path(Ranetrace\Laravel\Analytics\DataCenterRanges::LOCAL_FILE);
+}
+
+/**
+ * Make this machine's copy of the data center range list old enough that the
+ * next lookup checks the cache store for a newer version.
+ */
+function expireLocalDataCenterCopy(): void
+{
+    touch(localDataCenterCopyPath(), time() - Ranetrace\Laravel\Analytics\DataCenterRanges::SYNC_SECONDS - 1);
+}
+
+/**
  * Fake the API so that every request gets the 200 the real API gives a batch
  * of one item it processed, which is how `ranetrace:test` counts a test item
  * as accepted.

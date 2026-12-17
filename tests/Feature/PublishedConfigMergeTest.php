@@ -5,7 +5,11 @@ declare(strict_types=1);
 use Illuminate\Support\Arr;
 
 afterEach(function (): void {
-    unset($_SERVER['RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED'], $_SERVER['RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED']);
+    unset(
+        $_SERVER['RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED'],
+        $_SERVER['RANETRACE_WEBSITE_ANALYTICS_COUNTRY_ENABLED'],
+        $_SERVER['RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS'],
+    );
 });
 
 /**
@@ -48,6 +52,25 @@ test('a published config that predates the beacon still reads its env var', func
     expect(config('ranetrace.website_analytics.beacon.enabled'))->toBeTrue()
         ->and(config('ranetrace.website_analytics.min_human_score'))->toBe(70)
         ->and(config('ranetrace.website_analytics.bot_detection.require_client_hints'))->toBeTrue();
+});
+
+test('a published config that predates the data center filter has it on, and its env var still switches it off', function (): void {
+    $published = [
+        'website_analytics' => [
+            'enabled' => true,
+            'bot_detection' => ['require_client_hints' => true, 'modern_browser_min_version' => 100],
+        ],
+    ];
+
+    registerWithPublishedConfig($published);
+
+    expect(config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips'))->toBeTrue();
+
+    $_SERVER['RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS'] = 'false';
+
+    registerWithPublishedConfig($published);
+
+    expect(config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips'))->toBeFalse();
 });
 
 test('a published config that predates the country switch reads the country, and its env var still switches it off', function (): void {
@@ -105,6 +128,7 @@ test('a nested published value wins while its siblings keep their defaults', fun
     expect(config('ranetrace.website_analytics.bot_detection'))->toBe([
         'require_client_hints' => false,
         'modern_browser_min_version' => 100,
+        'exclude_data_center_ips' => true,
     ])
         ->and(config('ranetrace.website_analytics.user_agent'))->toBe(['min_length' => 3, 'max_length' => 1000])
         ->and(config()->has('ranetrace.website_analytics.queue_name'))->toBeTrue()

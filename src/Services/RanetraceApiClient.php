@@ -6,9 +6,11 @@ namespace Ranetrace\Laravel\Services;
 
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Php\Http\Endpoint;
+use Ranetrace\Php\Http\EndpointTable;
 use Ranetrace\Php\Http\Heartbeat;
 use Throwable;
 
@@ -161,6 +163,27 @@ class RanetraceApiClient
     }
 
     /**
+     * Download the data center range list for the page-visit filter. With the
+     * version of the list already held, the API answers 304 and no body while
+     * that list is still current.
+     *
+     * @return ApiResult
+     */
+    public function fetchDataCenterRanges(?string $currentVersion): array
+    {
+        if (! $this->hasKey()) {
+            return $this->formatErrorResponse('API key not configured');
+        }
+
+        return $this->get(
+            DataCenterRanges::PATH,
+            EndpointTable::userAgent(Endpoints::SDK, DataCenterRanges::USER_AGENT_FEATURE),
+            DataCenterRanges::TIMEOUT_SECONDS,
+            $currentVersion === null ? [] : ['If-None-Match' => '"'.$currentVersion.'"'],
+        );
+    }
+
+    /**
      * Send one batch to a feature store endpoint. Shared by all five feature
      * batch methods, which differ only in the endpoint they name.
      *
@@ -253,6 +276,34 @@ class RanetraceApiClient
                 ->connectTimeout(self::CONNECT_TIMEOUT)
                 ->timeout($timeout)
                 ->post($this->apiUrl.$path, $body);
+
+            return $this->formatResponse($response);
+        } catch (Throwable $e) {
+            return $this->formatErrorResponse($this->unreachableCause($e->getMessage()));
+        }
+    }
+
+    /**
+     * GET one request with the headers `post()` sends apart from the content
+     * type, plus `$headers`. A request that gets no answer comes back as
+     * status 0 rather than throwing.
+     *
+     * @param  array<string, string>  $headers
+     * @return ApiResult
+     */
+    private function get(string $path, string $userAgent, int $timeout, array $headers = []): array
+    {
+        try {
+            $response = Http::withToken($this->apiKey)
+                ->withHeaders([
+                    'User-Agent' => $userAgent,
+                    'Accept' => 'application/json',
+                    'Ranetrace-API-Version' => '1.0',
+                    ...$headers,
+                ])
+                ->connectTimeout(self::CONNECT_TIMEOUT)
+                ->timeout($timeout)
+                ->get($this->apiUrl.$path);
 
             return $this->formatResponse($response);
         } catch (Throwable $e) {

@@ -90,9 +90,26 @@ return [
         // `modern_browser_min_version` is the Chrome/Edge major version at or
         // above which these headers are required; set `require_client_hints` to
         // false to disable the check entirely.
+        //
+        // `exclude_data_center_ips` drops a visit whose IP address is in a
+        // cloud data center, where headless browsers that pass every check
+        // above run. Ranetrace compiles the list of those networks and
+        // `ranetrace:work` downloads it once a day into the batch cache store.
+        // Each machine searches a local copy in storage/framework/cache and
+        // refreshes it from the cache store within ten minutes; until the
+        // first download reaches it, the copy is a snapshot that ships with
+        // the package. The address is checked inside the application and is
+        // not sent. A person browsing through a VPN or a remote desktop hosted
+        // on a listed network is not counted; the networks consumer VPN
+        // services rent and iCloud Private Relay are kept off the list. The
+        // check needs the visitor's real address in `$request->ip()`: a
+        // request that carries a forwarding header without coming from a
+        // trusted proxy skips it and is counted, with a warning in the
+        // internal log, so trust the proxies in front of the application.
         'bot_detection' => [
             'require_client_hints' => env('RANETRACE_WEBSITE_ANALYTICS_REQUIRE_CLIENT_HINTS', true),
             'modern_browser_min_version' => env('RANETRACE_WEBSITE_ANALYTICS_MODERN_BROWSER_MIN_VERSION', 100),
+            'exclude_data_center_ips' => env('RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS', true),
         ],
 
         // Human-verification beacon. Opt in, off by default. With it on, the

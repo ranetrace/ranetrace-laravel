@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Commands;
 
 use Illuminate\Console\Command;
+use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
+use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
@@ -102,6 +104,7 @@ class RanetraceWorkCommand extends Command
         }
 
         $this->dispatchHeartbeat();
+        $this->dispatchDataCenterRangesRefresh();
 
         return self::SUCCESS;
     }
@@ -130,6 +133,34 @@ class RanetraceWorkCommand extends Command
             $this->info('Dispatched heartbeat job.');
         } catch (Throwable $e) {
             InternalLogger::warning('Heartbeat job could not be dispatched', [
+                'exception' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Dispatch at most one download of the data center range list per claim,
+     * and only while the page-visit filter that reads it can run. The claim
+     * lasts a day; the job shortens it to an hour when the download does not
+     * succeed. Like the heartbeat, it never changes the exit code.
+     */
+    protected function dispatchDataCenterRangesRefresh(): void
+    {
+        try {
+            if (! Ranetrace::isCaptureEnabled('website_analytics')
+                || ! config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+                return;
+            }
+
+            if (! BatchConfig::cacheStore()->add(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->getTimestamp(), RefreshDataCenterRangesJob::DISPATCH_CLAIM_SECONDS)) {
+                return;
+            }
+
+            RefreshDataCenterRangesJob::dispatch();
+
+            $this->info('Dispatched data center range refresh job.');
+        } catch (Throwable $e) {
+            InternalLogger::warning('Data center range refresh job could not be dispatched', [
                 'exception' => $e->getMessage(),
             ]);
         }

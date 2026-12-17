@@ -1,0 +1,846 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ranetrace\Laravel\Analytics;
+
+use InvalidArgumentException;
+use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\InternalLogger;
+use Throwable;
+
+/**
+ * The list of data center address ranges that the page-visit middleware does
+ * not count visits from: matching an address against it, keeping this
+ * machine's copy of it current, and storing a list downloaded from Ranetrace.
+ *
+ * The list has about ten thousand ranges and is read inside page views, so a
+ * lookup never loads it. Each machine keeps a binary file that a lookup
+ * searches in place: a fixed header, then the IPv4 ranges (8 bytes each),
+ * then the IPv6 ranges (32 bytes each), every range a start and an end
+ * address as `inet_pton()` writes them, sorted by start and merged where
+ * ranges overlap or touch. Because those bytes are big-endian, comparing two
+ * of them as byte strings orders them as addresses, so a lookup is a binary
+ * search that reads about fifteen records with `fseek()` and `fread()`. The
+ * snapshot bundled with the package is a file in the same format.
+ *
+ * The package's cache store carries the list between machines: the worker
+ * that downloads it stores it there, base64-encoded because some stores (the
+ * database store on MySQL) do not keep raw bytes in a text column intact, with
+ * its version under a second, small key. A machine whose file is more than
+ * SYNC_SECONDS old reads only that version, and reads the list itself only
+ * when the version is not the one its file holds. So a page view does not read
+ * the cache at all, and once per SYNC_SECONDS a few bytes are read.
+ *
+ * Reading never throws and answers "not listed" when in doubt: a visit lost to
+ * a broken list is worse than a bot counted. Binary strings are measured and
+ * cut with the `8bit` encoding and compared with `strcmp()`, because a UTF-8
+ * aware function would count a byte above 0x7F as part of a character.
+ *
+ * @phpstan-type StoredList array{version: string, fetched_at: int, ipv4: string, ipv6: string}
+ * @phpstan-type FileHeader array{version: string, fetched_at: int, ipv4_ranges: int, ipv6_ranges: int}
+ */
+final class DataCenterRanges
+{
+    /**
+     * The cache key of the downloaded list, in `BatchConfig::cacheStore()`, so
+     * the worker that downloads it and the web servers that copy it share it.
+     */
+    public const string CACHE_KEY = 'ranetrace:data_center_ranges';
+
+    /**
+     * The cache key holding the downloaded list's version alone, which is all
+     * a machine reads to learn whether its copy is current.
+     */
+    public const string VERSION_KEY = 'ranetrace:data_center_ranges:version';
+
+    /**
+     * How long a downloaded list is kept in the cache store. Every refresh,
+     * also one answered with "not modified", writes it again, so this only
+     * clears out the list of an application that stopped refreshing.
+     */
+    public const int CACHE_SECONDS = 30 * 24 * 60 * 60;
+
+    /**
+     * How old this machine's file may be before the next lookup asks the
+     * cache store for a newer version. The file's modification time is the
+     * moment of the last check.
+     */
+    public const int SYNC_SECONDS = 600;
+
+    /**
+     * This machine's copy, under `storage_path()`.
+     */
+    public const string LOCAL_FILE = 'framework/cache/ranetrace-data-center-ranges.bin';
+
+    /**
+     * The API path the list is downloaded from.
+     */
+    public const string PATH = '/data-center-ranges';
+
+    /**
+     * The `{Feature}` segment of the User-Agent of the download.
+     */
+    public const string USER_AGENT_FEATURE = 'DataCenterRanges';
+
+    /**
+     * Seconds the download may take. The list is a few hundred kilobytes of
+     * JSON, more than any batch answer.
+     */
+    public const int TIMEOUT_SECONDS = 30;
+
+    public const string SOURCE_LOCAL = 'local';
+
+    public const string SOURCE_BUNDLED = 'bundled';
+
+    public const string SOURCE_NONE = 'none';
+
+    /**
+     * The most ranges a downloaded list may hold, IPv4 and IPv6 together.
+     */
+    public const int MAX_ENTRIES = 200_000;
+
+    /**
+     * The broadest prefix a downloaded list may name per family. No cloud
+     * network is that large, and a broader entry is how one mistake in the
+     * list would stop counting a large share of real visitors.
+     */
+    public const int BROADEST_IPV4_PREFIX = 8;
+
+    public const int BROADEST_IPV6_PREFIX = 16;
+
+    /**
+     * Held for an hour after the warning that this machine cannot keep a
+     * copy, so the warning is not written on every page view.
+     */
+    public const string UNWRITABLE_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:unwritable_warned';
+
+    private const string VERSION_PATTERN = '/^[a-f0-9]{8,64}$/D';
+
+    /**
+     * The first eight bytes of a list file: a name, and the format number in
+     * the last byte.
+     */
+    private const string FILE_MAGIC = "RNTRDCR\x01";
+
+    /**
+     * The magic, the version NUL-padded to 64 bytes, `fetched_at` as an
+     * unsigned 64-bit integer and the two range counts as unsigned 32-bit
+     * integers, all big-endian.
+     */
+    private const string HEADER_FORMAT = 'a8magic/Z64version/Jfetched_at/Nipv4_ranges/Nipv6_ranges';
+
+    private const int HEADER_BYTES = 88;
+
+    /**
+     * Bytes per packed range: a start and an end address.
+     */
+    private const int IPV4_RECORD_BYTES = 8;
+
+    private const int IPV6_RECORD_BYTES = 32;
+
+    /**
+     * The first twelve bytes of an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`).
+     */
+    private const string IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
+
+    /**
+     * When this process last warned that the copy cannot be kept, for a cache
+     * store that cannot hold the warning's claim either.
+     */
+    private static ?int $unwritableWarnedAt = null;
+
+    /**
+     * Whether the address is inside a listed range. False for anything that
+     * is not a plain IPv4 or IPv6 address, and for any failure to read the
+     * list, so the visit is counted.
+     */
+    public static function contains(?string $ip): bool
+    {
+        try {
+            $address = self::addressBytes($ip);
+
+            if ($address === null) {
+                return false;
+            }
+
+            foreach (self::filesToSearch() as $path) {
+                $answer = self::searchFile($path, $address);
+
+                if ($answer !== null) {
+                    return $answer;
+                }
+            }
+
+            return false;
+        } catch (Throwable $e) {
+            InternalLogger::warning('Data center range lookup failed, so the visit is counted', [
+                'exception' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Validate a list in the shape the API serves and make it the one every
+     * machine copies.
+     *
+     * A list that fails any check replaces nothing: it is logged and the list
+     * in place stays.
+     *
+     * @param  array<array-key, mixed>  $payload
+     */
+    public static function store(array $payload): bool
+    {
+        try {
+            $packed = self::pack($payload);
+        } catch (InvalidArgumentException $e) {
+            InternalLogger::warning('A downloaded data center range list was refused, so the current list stays in place', [
+                'reason' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+
+        return self::write([
+            'version' => $packed['version'],
+            'fetched_at' => now()->getTimestamp(),
+            'ipv4' => base64_encode($packed['ipv4']),
+            'ipv6' => base64_encode($packed['ipv6']),
+        ]);
+    }
+
+    /**
+     * Keep the downloaded list for another full lifetime, for an answer that
+     * says it is still current. False when there is no downloaded list to keep.
+     */
+    public static function renew(): bool
+    {
+        $stored = self::readStored();
+
+        if ($stored === null) {
+            return false;
+        }
+
+        return self::write([...$stored, 'fetched_at' => now()->getTimestamp()]);
+    }
+
+    /**
+     * The version of the downloaded list in the cache store, or null when
+     * there is none to name (no download yet, the list itself gone, or a store
+     * that cannot be read). The list is read rather than the version key, so
+     * a version is never named for a list that is no longer there.
+     */
+    public static function downloadedVersion(): ?string
+    {
+        return self::readStored()['version'] ?? null;
+    }
+
+    /**
+     * The list this machine searches, for diagnostics, after the same check
+     * for a newer version a lookup makes.
+     *
+     * @return array{source: string, version: string|null, ipv4_ranges: int, ipv6_ranges: int, age_seconds: int|null, is_bundled_snapshot: bool}
+     */
+    public static function describe(): array
+    {
+        try {
+            $bundled = self::readHeaderOf(self::bundledPath());
+
+            foreach (self::filesToSearch() as $path) {
+                $header = self::readHeaderOf($path);
+
+                if ($header !== null) {
+                    return [
+                        'source' => $path === self::bundledPath() ? self::SOURCE_BUNDLED : self::SOURCE_LOCAL,
+                        'version' => $header['version'],
+                        'ipv4_ranges' => $header['ipv4_ranges'],
+                        'ipv6_ranges' => $header['ipv6_ranges'],
+                        'age_seconds' => max(0, now()->getTimestamp() - $header['fetched_at']),
+                        'is_bundled_snapshot' => $header['version'] === ($bundled['version'] ?? null),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            InternalLogger::warning('The data center range list could not be described', ['exception' => $e->getMessage()]);
+        }
+
+        return ['source' => self::SOURCE_NONE, 'version' => null, 'ipv4_ranges' => 0, 'ipv6_ranges' => 0, 'age_seconds' => null, 'is_bundled_snapshot' => false];
+    }
+
+    /**
+     * Validate a list in the shape the API serves and pack each family into
+     * its binary records, without touching the cache or a file.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @return array{version: string, ipv4: string, ipv6: string}
+     *
+     * @throws InvalidArgumentException With the reason, when the list is refused.
+     */
+    public static function pack(array $payload): array
+    {
+        $version = $payload['version'] ?? null;
+
+        if (! is_string($version) || preg_match(self::VERSION_PATTERN, $version) !== 1) {
+            throw new InvalidArgumentException('The version is missing or is not 8 to 64 lower-case hex characters.');
+        }
+
+        foreach (['ipv4', 'ipv6'] as $family) {
+            if (! isset($payload[$family]) || ! is_array($payload[$family]) || ! array_is_list($payload[$family])) {
+                throw new InvalidArgumentException("The {$family} ranges are missing or are not a list.");
+            }
+        }
+
+        $total = count($payload['ipv4']) + count($payload['ipv6']);
+
+        if ($total > self::MAX_ENTRIES) {
+            throw new InvalidArgumentException("The list holds {$total} ranges, more than the ".self::MAX_ENTRIES.' allowed.');
+        }
+
+        if ($payload['ipv4'] === []) {
+            throw new InvalidArgumentException('The list holds no IPv4 ranges.');
+        }
+
+        return [
+            'version' => $version,
+            'ipv4' => self::packFamily($payload['ipv4'], 'ipv4'),
+            'ipv6' => self::packFamily($payload['ipv6'], 'ipv6'),
+        ];
+    }
+
+    /**
+     * The contents of a list file, the format of this machine's copy and of
+     * the bundled snapshot, from the packed families `pack()` returns.
+     */
+    public static function fileContents(string $version, int $fetchedAt, string $ipv4, string $ipv6): string
+    {
+        return pack(
+            'a8a64JNN',
+            self::FILE_MAGIC,
+            $version,
+            $fetchedAt,
+            intdiv(mb_strlen($ipv4, '8bit'), self::IPV4_RECORD_BYTES),
+            intdiv(mb_strlen($ipv6, '8bit'), self::IPV6_RECORD_BYTES),
+        ).$ipv4.$ipv6;
+    }
+
+    /**
+     * The files to search, in order: this machine's copy, checked for a newer
+     * version first when that is due, then the bundled snapshot. When no copy
+     * can be kept here, the bundled snapshot alone.
+     *
+     * @return list<string>
+     */
+    private static function filesToSearch(): array
+    {
+        return self::syncIfDue()
+            ? [self::localPath(), self::bundledPath()]
+            : [self::bundledPath()];
+    }
+
+    /**
+     * Bring this machine's copy up to date when it is missing or more than
+     * SYNC_SECONDS old. The file is touched first, so the requests that
+     * arrive while one of them checks see a recent file and search it as it
+     * is (an empty file just created falls through to the bundled snapshot).
+     * False when no copy can be kept here.
+     */
+    private static function syncIfDue(): bool
+    {
+        $path = self::localPath();
+        $modifiedAt = @filemtime($path);
+
+        if ($modifiedAt !== false && abs(time() - $modifiedAt) < self::SYNC_SECONDS) {
+            return true;
+        }
+
+        if (! self::touch($path)) {
+            self::warnUnwritable($path);
+
+            return false;
+        }
+
+        self::sync($path);
+
+        return true;
+    }
+
+    /**
+     * Replace this machine's copy with the newest list in reach: the
+     * downloaded list in the cache store when its version is not the copy's,
+     * or the bundled snapshot when it was made after the copy's list was
+     * fetched (a package update that ships a newer snapshot). A copy that is
+     * missing or unusable is replaced by whichever of the two there is.
+     */
+    private static function sync(string $path): void
+    {
+        $current = self::readHeaderOf($path);
+        $newest = $current;
+        $contents = null;
+
+        $cachedVersion = self::readCachedVersion();
+
+        if ($cachedVersion !== null && $cachedVersion !== ($current['version'] ?? null)) {
+            $downloaded = self::decode(self::readCache());
+
+            if ($downloaded !== null && ($newest === null || $downloaded['fetched_at'] >= $newest['fetched_at'])) {
+                $newest = ['version' => $downloaded['version'], 'fetched_at' => $downloaded['fetched_at']];
+                $contents = self::fileContents($downloaded['version'], $downloaded['fetched_at'], $downloaded['ipv4'], $downloaded['ipv6']);
+            }
+        }
+
+        $bundled = self::readHeaderOf(self::bundledPath());
+
+        if ($bundled !== null
+            && $bundled['version'] !== ($newest['version'] ?? null)
+            && ($newest === null || $bundled['fetched_at'] > $newest['fetched_at'])) {
+            $contents = @file_get_contents(self::bundledPath());
+        }
+
+        if (is_string($contents)) {
+            self::replaceFile($path, $contents);
+        }
+    }
+
+    /**
+     * Write the new copy beside the file and rename it over the file, so a
+     * lookup in another process opens either the old file or the new one,
+     * never one half written.
+     */
+    private static function replaceFile(string $path, string $contents): void
+    {
+        $temporary = $path.'.'.bin2hex(random_bytes(6)).'.tmp';
+
+        if (@file_put_contents($temporary, $contents) !== mb_strlen($contents, '8bit') || ! @rename($temporary, $path)) {
+            @unlink($temporary);
+
+            InternalLogger::warning('This machine\'s copy of the data center range list could not be replaced', [
+                'path' => $path,
+            ]);
+        }
+    }
+
+    /**
+     * Create the file, or move its modification time to now.
+     */
+    private static function touch(string $path): bool
+    {
+        $directory = dirname($path);
+
+        if (! is_dir($directory)) {
+            @mkdir($directory, 0755, true);
+        }
+
+        return @touch($path);
+    }
+
+    /**
+     * Warn at most once an hour that no copy can be kept on this machine,
+     * which means the bundled snapshot is searched and downloaded lists never
+     * reach it.
+     */
+    private static function warnUnwritable(string $path): void
+    {
+        try {
+            $isClaimed = BatchConfig::cacheStore()->add(self::UNWRITABLE_WARNING_CLAIM_KEY, time(), 3600);
+        } catch (Throwable) {
+            $isClaimed = self::$unwritableWarnedAt === null || time() - self::$unwritableWarnedAt >= 3600;
+        }
+
+        if (! $isClaimed) {
+            return;
+        }
+
+        self::$unwritableWarnedAt = time();
+
+        InternalLogger::warning('The data center range list cannot be kept on this machine because its file cannot be written, so the bundled snapshot is used', [
+            'path' => $path,
+        ]);
+    }
+
+    /**
+     * Binary search for the last range starting at or before the address, then
+     * whether the address is at or before that range's end. The ranges are
+     * merged, so no earlier range can hold an address this one does not. Null
+     * when the file is missing or unusable.
+     */
+    private static function searchFile(string $path, string $address): ?bool
+    {
+        $handle = @fopen($path, 'rb');
+
+        if ($handle === false) {
+            return null;
+        }
+
+        try {
+            $header = self::readHeader($handle);
+
+            if ($header === null) {
+                return null;
+            }
+
+            $isIpv4 = mb_strlen($address, '8bit') === 4;
+            $recordBytes = $isIpv4 ? self::IPV4_RECORD_BYTES : self::IPV6_RECORD_BYTES;
+            $addressBytes = intdiv($recordBytes, 2);
+            $offset = self::HEADER_BYTES + ($isIpv4 ? 0 : $header['ipv4_ranges'] * self::IPV4_RECORD_BYTES);
+            $low = 0;
+            $high = ($isIpv4 ? $header['ipv4_ranges'] : $header['ipv6_ranges']) - 1;
+            $candidate = -1;
+
+            while ($low <= $high) {
+                $middle = ($low + $high) >> 1;
+                $start = self::readAt($handle, $offset + $middle * $recordBytes, $addressBytes);
+
+                if ($start === null) {
+                    return null;
+                }
+
+                if (strcmp($start, $address) <= 0) {
+                    $candidate = $middle;
+                    $low = $middle + 1;
+                } else {
+                    $high = $middle - 1;
+                }
+            }
+
+            if ($candidate < 0) {
+                return false;
+            }
+
+            $end = self::readAt($handle, $offset + $candidate * $recordBytes + $addressBytes, $addressBytes);
+
+            return $end === null ? null : strcmp($address, $end) <= 0;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private static function readAt($handle, int $offset, int $length): ?string
+    {
+        if (fseek($handle, $offset) !== 0) {
+            return null;
+        }
+
+        $bytes = fread($handle, $length);
+
+        return is_string($bytes) && mb_strlen($bytes, '8bit') === $length ? $bytes : null;
+    }
+
+    /**
+     * @return FileHeader|null
+     */
+    private static function readHeaderOf(string $path): ?array
+    {
+        $handle = @fopen($path, 'rb');
+
+        if ($handle === false) {
+            return null;
+        }
+
+        try {
+            return self::readHeader($handle);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * The header of an open list file, or null when the file is not one
+     * whole: a wrong magic or format number, a malformed version, no IPv4
+     * ranges, or a length that is not exactly the header plus the ranges it
+     * counts.
+     *
+     * @param  resource  $handle
+     * @return FileHeader|null
+     */
+    private static function readHeader($handle): ?array
+    {
+        $bytes = fread($handle, self::HEADER_BYTES);
+        $stat = fstat($handle);
+
+        if (! is_string($bytes) || mb_strlen($bytes, '8bit') !== self::HEADER_BYTES || $stat === false) {
+            return null;
+        }
+
+        $header = unpack(self::HEADER_FORMAT, $bytes);
+
+        if ($header === false
+            || $header['magic'] !== self::FILE_MAGIC
+            || preg_match(self::VERSION_PATTERN, $header['version']) !== 1
+            || $header['ipv4_ranges'] < 1
+            || $stat['size'] !== self::HEADER_BYTES + $header['ipv4_ranges'] * self::IPV4_RECORD_BYTES + $header['ipv6_ranges'] * self::IPV6_RECORD_BYTES) {
+            return null;
+        }
+
+        return [
+            'version' => $header['version'],
+            'fetched_at' => $header['fetched_at'],
+            'ipv4_ranges' => $header['ipv4_ranges'],
+            'ipv6_ranges' => $header['ipv6_ranges'],
+        ];
+    }
+
+    private static function localPath(): string
+    {
+        return storage_path(self::LOCAL_FILE);
+    }
+
+    private static function bundledPath(): string
+    {
+        return dirname(__DIR__, 2).'/resources/data-center-ranges.bin';
+    }
+
+    /**
+     * The downloaded list as it is cached, when it has the right shape.
+     *
+     * @return StoredList|null
+     */
+    private static function readStored(): ?array
+    {
+        $cached = self::readCache();
+
+        if (self::decode($cached) === null) {
+            return null;
+        }
+
+        /** @var StoredList $cached */
+        return [
+            'version' => $cached['version'],
+            'fetched_at' => $cached['fetched_at'],
+            'ipv4' => $cached['ipv4'],
+            'ipv6' => $cached['ipv6'],
+        ];
+    }
+
+    /**
+     * The raw cached list, or null when the store cannot be read. A broken
+     * store is logged and treated as a miss.
+     */
+    private static function readCache(): mixed
+    {
+        try {
+            return BatchConfig::cacheStore()->get(self::CACHE_KEY);
+        } catch (Throwable $e) {
+            InternalLogger::warning('The data center range list could not be read from the cache store', [
+                'exception' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    private static function readCachedVersion(): ?string
+    {
+        try {
+            $version = BatchConfig::cacheStore()->get(self::VERSION_KEY);
+        } catch (Throwable $e) {
+            InternalLogger::warning('The data center range version could not be read from the cache store', [
+                'exception' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        return is_string($version) && preg_match(self::VERSION_PATTERN, $version) === 1 ? $version : null;
+    }
+
+    /**
+     * A cached list with its families decoded to binary, or null when it is
+     * not exactly what `write()` stores. An entry of another shape, such as
+     * one an older or newer package version wrote, or a value cut short inside
+     * a range, is a miss rather than a partial list.
+     *
+     * @return StoredList|null
+     */
+    private static function decode(mixed $value): ?array
+    {
+        if (! is_array($value)
+            || ! is_string($value['version'] ?? null)
+            || preg_match(self::VERSION_PATTERN, $value['version']) !== 1
+            || ! is_int($value['fetched_at'] ?? null)
+            || ! is_string($value['ipv4'] ?? null)
+            || ! is_string($value['ipv6'] ?? null)) {
+            return null;
+        }
+
+        $ipv4 = base64_decode($value['ipv4'], true);
+        $ipv6 = base64_decode($value['ipv6'], true);
+
+        if ($ipv4 === false || $ipv6 === false || $ipv4 === ''
+            || mb_strlen($ipv4, '8bit') % self::IPV4_RECORD_BYTES !== 0
+            || mb_strlen($ipv6, '8bit') % self::IPV6_RECORD_BYTES !== 0) {
+            return null;
+        }
+
+        return [
+            'version' => $value['version'],
+            'fetched_at' => $value['fetched_at'],
+            'ipv4' => $ipv4,
+            'ipv6' => $ipv6,
+        ];
+    }
+
+    /**
+     * Store the list, then its version: a machine that sees the new version
+     * finds the list it names.
+     *
+     * @param  StoredList  $list
+     */
+    private static function write(array $list): bool
+    {
+        try {
+            $store = BatchConfig::cacheStore();
+
+            return $store->put(self::CACHE_KEY, $list, self::CACHE_SECONDS)
+                && $store->put(self::VERSION_KEY, $list['version'], self::CACHE_SECONDS);
+        } catch (Throwable $e) {
+            InternalLogger::error('The data center range list could not be written to the cache store', [
+                'exception' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * The address as `inet_pton()` bytes, 4 for IPv4 and 16 for IPv6, with an
+     * IPv4-mapped IPv6 address turned into its IPv4 bytes, or null for
+     * anything else. `filter_var()` comes first because `inet_pton()` accepts
+     * an IPv6 address with a zone id (`fe80::1%eth0`) and drops the zone.
+     */
+    private static function addressBytes(?string $ip): ?string
+    {
+        if ($ip === null || filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+
+        $bytes = inet_pton($ip);
+
+        if ($bytes === false) {
+            return null;
+        }
+
+        if (mb_strlen($bytes, '8bit') === 16 && str_starts_with($bytes, self::IPV4_MAPPED_PREFIX)) {
+            return mb_substr($bytes, 12, 4, '8bit');
+        }
+
+        return $bytes;
+    }
+
+    /**
+     * One family's ranges, validated, merged and packed.
+     *
+     * @param  list<mixed>  $entries
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function packFamily(array $entries, string $family): string
+    {
+        $ranges = [];
+
+        foreach ($entries as $entry) {
+            $ranges[] = self::parseRange($entry, $family);
+        }
+
+        usort($ranges, static fn (array $a, array $b): int => strcmp($a[0], $b[0]));
+
+        $merged = [];
+
+        foreach ($ranges as [$start, $end]) {
+            $last = array_key_last($merged);
+
+            if ($last !== null) {
+                $afterLast = self::nextAddress($merged[$last][1]);
+
+                if ($afterLast === null || strcmp($start, $afterLast) <= 0) {
+                    if (strcmp($end, $merged[$last][1]) > 0) {
+                        $merged[$last][1] = $end;
+                    }
+
+                    continue;
+                }
+            }
+
+            $merged[] = [$start, $end];
+        }
+
+        return implode('', array_map(static fn (array $range): string => $range[0].$range[1], $merged));
+    }
+
+    /**
+     * The first and last address of one CIDR entry, as bytes. Host bits in
+     * the address are ignored, so `10.0.0.7/8` is `10.0.0.0/8`.
+     *
+     * @return array{0: string, 1: string}
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function parseRange(mixed $entry, string $family): array
+    {
+        $isIpv4 = $family === 'ipv4';
+
+        if (! is_string($entry) || preg_match('/^([0-9A-Fa-f:.]+)\/(\d{1,3})$/D', $entry, $matches) !== 1
+            || filter_var($matches[1], FILTER_VALIDATE_IP, $isIpv4 ? FILTER_FLAG_IPV4 : FILTER_FLAG_IPV6) === false) {
+            throw new InvalidArgumentException("An {$family} entry is not a CIDR range of that family: ".self::describeEntry($entry));
+        }
+
+        $prefix = (int) $matches[2];
+        $addressBytes = $isIpv4 ? 4 : 16;
+        $broadest = $isIpv4 ? self::BROADEST_IPV4_PREFIX : self::BROADEST_IPV6_PREFIX;
+
+        if ($prefix > $addressBytes * 8) {
+            throw new InvalidArgumentException("An {$family} entry has a prefix longer than the address: {$entry}");
+        }
+
+        if ($prefix < $broadest) {
+            throw new InvalidArgumentException("An {$family} entry is broader than /{$broadest}: {$entry}");
+        }
+
+        $address = (string) inet_pton($matches[1]);
+        $start = '';
+        $end = '';
+
+        for ($index = 0; $index < $addressBytes; $index++) {
+            $maskBits = max(0, min(8, $prefix - $index * 8));
+            $mask = (0xFF << (8 - $maskBits)) & 0xFF;
+            $byte = ord($address[$index]) & $mask;
+
+            $start .= chr($byte);
+            $end .= chr($byte | (~$mask & 0xFF));
+        }
+
+        return [$start, $end];
+    }
+
+    /**
+     * The address right after this one, or null after the last address of the
+     * family.
+     */
+    private static function nextAddress(string $address): ?string
+    {
+        for ($index = mb_strlen($address, '8bit') - 1; $index >= 0; $index--) {
+            if ($address[$index] !== "\xff") {
+                $address[$index] = chr(ord($address[$index]) + 1);
+
+                return $address;
+            }
+
+            $address[$index] = "\0";
+        }
+
+        return null;
+    }
+
+    /**
+     * An entry as a log line can carry it: a string cut to a readable length,
+     * anything else by its type.
+     */
+    private static function describeEntry(mixed $entry): string
+    {
+        return is_string($entry) ? (string) json_encode(mb_substr($entry, 0, 64, 'UTF-8')) : get_debug_type($entry);
+    }
+}

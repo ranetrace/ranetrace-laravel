@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Jaybizzle\CrawlerDetect\CrawlerDetect;
 use Ranetrace\Laravel\Analytics\BotSignals;
 use Ranetrace\Laravel\Analytics\Contracts\RequestFilter;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
@@ -75,6 +76,18 @@ class TrackPageVisit
         'serpstatbot',
         'MojeekBot',
     ];
+
+    /**
+     * Headers a proxy adds when it forwards a request.
+     *
+     * @var list<string>
+     */
+    private const array FORWARDING_HEADERS = ['X-Forwarded-For', 'Forwarded', 'X-Real-IP'];
+
+    /**
+     * Held for an hour after the warning about an untrusted proxy.
+     */
+    private const string UNTRUSTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:untrusted_proxy_warned';
 
     /**
      * Per-worker cache of the CrawlerDetect instance: the library's internal
@@ -255,6 +268,14 @@ class TrackPageVisit
             return;
         }
 
+        // Last, so the list is read only for a request every other filter let
+        // through: a headless browser in a cloud data center passes them all.
+        if (config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)
+            && ! $this->seemsBehindUntrustedProxy($request)
+            && DataCenterRanges::contains($request->ip())) {
+            return;
+        }
+
         $visitData = self::buildVisitData($request, $humanScore);
 
         // Throttle to one capture per IP + user agent + path per
@@ -390,6 +411,56 @@ class TrackPageVisit
     private function canHoldVisit(HandlePageVisitJob $job): bool
     {
         return ! app('queue')->connection(BatchConfig::jobConnectionName($job)) instanceof SyncQueue;
+    }
+
+    /**
+     * Whether `$request->ip()` is most likely a proxy's address rather than
+     * the visitor's, in which case the data center check is skipped and the
+     * visit counted.
+     *
+     * A request that did not come from a trusted proxy but carries a
+     * forwarding header was most likely forwarded by a proxy or load balancer
+     * the application does not trust, so `$request->ip()` is that proxy. Such
+     * a proxy often runs on a cloud network on the list (CloudFront and API
+     * Gateway share AWS's ranges, and a load balancer on Azure, Hetzner or
+     * DigitalOcean is no different), and the check would then drop every
+     * visit of the application. Skipping it has a known cost: a bot that sends
+     * one of these headers straight to an application without a proxy passes
+     * this filter. That harm is smaller than dropping every visit of an
+     * application whose trusted proxies are not configured.
+     */
+    private function seemsBehindUntrustedProxy(Request $request): bool
+    {
+        if ($request->isFromTrustedProxy()) {
+            return false;
+        }
+
+        foreach (self::FORWARDING_HEADERS as $header) {
+            if ($request->headers->has($header)) {
+                $this->warnAboutUntrustedProxy();
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * At most once an hour, through a cache claim. A store that cannot hold
+     * the claim costs the warning, never the visit.
+     */
+    private function warnAboutUntrustedProxy(): void
+    {
+        try {
+            if (! BatchConfig::cacheStore()->add(self::UNTRUSTED_PROXY_WARNING_CLAIM_KEY, now()->getTimestamp(), 3600)) {
+                return;
+            }
+
+            InternalLogger::warning('The application appears to sit behind a proxy it does not trust, so data center addresses cannot be told from visitors until its trusted proxies are configured');
+        } catch (Throwable) {
+            return;
+        }
     }
 
     /**

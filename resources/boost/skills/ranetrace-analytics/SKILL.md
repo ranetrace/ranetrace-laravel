@@ -1,13 +1,13 @@
 ---
 name: ranetrace-analytics
-description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, the visitor country from Cloudflare, path filtering, and custom request filters.
+description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, the data center address filter, the visitor country from Cloudflare, path filtering, and custom request filters.
 ---
 
 # Ranetrace website analytics
 
 ## When to use this skill
 
-Use this skill when setting up website analytics, configuring bot detection, turning on the human-verification beacon, getting the visitor's country behind Cloudflare, excluding paths from tracking, or implementing custom request filters.
+Use this skill when setting up website analytics, configuring bot detection, turning on the human-verification beacon, keeping visits from data centers out or letting them in, getting the visitor's country behind Cloudflare, excluding paths from tracking, or implementing custom request filters.
 
 ## How it works
 
@@ -38,6 +38,7 @@ Analytics is privacy-first: no cookies, nothing stored in the browser, no browse
     'bot_detection' => [
         'require_client_hints' => env('RANETRACE_WEBSITE_ANALYTICS_REQUIRE_CLIENT_HINTS', true),
         'modern_browser_min_version' => env('RANETRACE_WEBSITE_ANALYTICS_MODERN_BROWSER_MIN_VERSION', 100),
+        'exclude_data_center_ips' => env('RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS', true),
     ],
     'beacon' => [
         'enabled' => env('RANETRACE_WEBSITE_ANALYTICS_BEACON_ENABLED', false),
@@ -75,6 +76,24 @@ Two constraints:
 A page that is hidden when the beacon is due (a background tab, a prerender) is waited on, and the beacon posts once it is shown. Leaving the page posts too, once it has been visible, so a non-zero `delay_ms` never drops a visitor who leaves before it elapses. Prerenders and background tabs are filtered by the visibility check, not by the delay, which is why `delay_ms` defaults to 0: a delay is a minimum time on page. One gap remains by design: a page opened in a background tab and first looked at after `wait_seconds` is reported unverified, because the visit job has already run.
 
 `wait_seconds` is how long the visit is held before it is reported; the mark outlives it by a minute so a busy queue running the job late does not read a beacon that did arrive as absent.
+
+## Data center addresses
+
+Headless browsers that run in cloud data centers send real browser headers, run JavaScript and can pass the beacon too. What gives them away is the network they come from, so a visit whose IP address is inside a listed data center range is not captured. It is the last filter a request meets, after the header validation, and it is on by default.
+
+The list is made by Ranetrace from the networks of large cloud providers. `ranetrace:work` downloads it once a day in a queued job on the batch queue, so it needs what the package already needs: the scheduler running `ranetrace:work` and a queue worker taking its jobs. A download that fails leaves the list in place and is tried again an hour later. The downloaded list goes into Ranetrace's cache store (`RANETRACE_BATCH_CACHE_DRIVER`), which the worker and the web servers must share. Each machine searches its own copy, a file at `storage/framework/cache/ranetrace-data-center-ranges.bin`, without loading it, and checks the cache store for a newer version when that file is more than ten minutes old, so a page view does not read the cache store. Until the first download reaches a machine, its copy is the snapshot that ships with the package. A machine that cannot write that file searches the snapshot in the package and writes a warning to the internal log once an hour. The visitor's IP address is checked against the list inside the application and is not sent: only the list comes down.
+
+The trade-off: a person browsing through a VPN or a remote desktop hosted on one of the listed cloud networks is not counted. The networks consumer VPN services rent and iCloud Private Relay are kept off the list.
+
+It needs the application to see the visitor's real address, which is what `$request->ip()` gives once the proxies in front of the application are trusted (see *Visitor country* below for Cloudflare). Behind a proxy or load balancer the application does not trust, `$request->ip()` is the proxy's address, and the proxy may well run on a listed network. So when a request that did not come from a trusted proxy carries `X-Forwarded-For`, `Forwarded` or `X-Real-IP`, the check is skipped and the visit counted, and the internal log says once an hour that the application appears to sit behind a proxy it does not trust. Configure trusted proxies and the check applies again. The cost: a bot that sends one of those headers straight to an application with no proxy in front passes this filter.
+
+Switch it off with:
+
+```env
+RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS=false
+```
+
+`php artisan ranetrace:test-analytics` shows whether it is on and which list is in use: downloaded or bundled, its version, how many ranges it holds and how old it is.
 
 ## Visitor country
 
@@ -154,7 +173,8 @@ The middleware uses a multi-layer bot detection system:
 5. **Human probability scoring**: analyzes HTTP headers and patterns to score request likelihood of being human (a `Sec-CH-UA` header adds to that score)
 6. **Minimum score threshold**: a request scoring below `RANETRACE_WEBSITE_ANALYTICS_MIN_HUMAN_SCORE` (default 70) is not captured. Lower it towards 50 if legitimate visitors on uncommon browsers or behind header-stripping proxies go missing
 7. **Header validation**: requires `Accept-Language` and meaningful `Accept` headers
-8. **Human-verification beacon** (opt-in, off by default): the layers above read what a request claims about itself; the beacon asks a real browser to answer. See *Human-verification beacon* above
+8. **Data center addresses** (on by default): a request from an IP address in a cloud data center range on Ranetrace's list is not captured. See *Data center addresses* above
+9. **Human-verification beacon** (opt-in, off by default): the layers above read what a request claims about itself; the beacon asks a real browser to answer. See *Human-verification beacon* above
 
 ## Throttling
 

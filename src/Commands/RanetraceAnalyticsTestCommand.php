@@ -6,6 +6,8 @@ namespace Ranetrace\Laravel\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
@@ -65,6 +67,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['User agent max length', config('ranetrace.website_analytics.user_agent.max_length', 1000)],
                 ['Excluded paths', count(config('ranetrace.website_analytics.excluded_paths', [])).' path(s)'],
                 ['Visitor country from Cloudflare', config('ranetrace.website_analytics.country.enabled', true) ? '✅ Yes' : '❌ No'],
+                ...$this->dataCenterRows(),
             ]
         );
 
@@ -139,6 +142,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['CrawlerDetect library', 'Detects 40+ known bots and crawlers'],
                 ['Extra bot list', 'GoogleBot, ChatGPT, ClaudeBot, Puppeteer, etc.'],
                 ['Header validation', 'Requires Accept-Language, validates Accept header'],
+                ['Data center addresses', 'Drops visits from the cloud data center networks on Ranetrace\'s list'],
                 ['Human probability', 'Requests scored as "bot" are excluded'],
             ]
         );
@@ -210,6 +214,54 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->line(']</>');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Whether visits from data center addresses are dropped and, when they
+     * are, which list decides it.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function dataCenterRows(): array
+    {
+        if (! config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+            return [['Exclude data center addresses', '❌ No']];
+        }
+
+        $list = DataCenterRanges::describe();
+
+        $description = match (true) {
+            $list['source'] === DataCenterRanges::SOURCE_LOCAL && ! $list['is_bundled_snapshot'] => 'Downloaded, copied to this machine',
+            $list['source'] === DataCenterRanges::SOURCE_LOCAL => 'The bundled snapshot, copied to this machine (no download has reached it yet)',
+            $list['source'] === DataCenterRanges::SOURCE_BUNDLED => 'The bundled snapshot, read from the package (this machine cannot keep a copy)',
+            default => 'None, so no visit is dropped for its address',
+        };
+
+        if ($list['source'] !== DataCenterRanges::SOURCE_NONE) {
+            $description .= sprintf(
+                ', version %s, %d IPv4 and %d IPv6 ranges, %s old',
+                $list['version'],
+                $list['ipv4_ranges'],
+                $list['ipv6_ranges'],
+                $this->describeAge((int) $list['age_seconds']),
+            );
+        }
+
+        return [
+            ['Exclude data center addresses', '✅ Yes'],
+            ['Data center list', $description],
+        ];
+    }
+
+    private function describeAge(int $seconds): string
+    {
+        [$count, $unit] = match (true) {
+            $seconds >= 2 * 86400 => [intdiv($seconds, 86400), 'day'],
+            $seconds >= 2 * 3600 => [intdiv($seconds, 3600), 'hour'],
+            default => [intdiv($seconds, 60), 'minute'],
+        };
+
+        return $count.' '.Str::plural($unit, $count);
     }
 
     /**

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Jaybizzle\CrawlerDetect\CrawlerDetect;
 use Ranetrace\Laravel\Analytics\BotSignals;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -167,4 +168,30 @@ test('ranetrace:test-analytics is a no-op when analytics is disabled', function 
     $this->artisan('ranetrace:test-analytics')->assertSuccessful();
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+});
+
+test('ranetrace:test-analytics names the downloaded data center list in use', function (): void {
+    $this->freezeTime();
+    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24', '198.51.100.0/24'], ['2001:db8:1::/48']));
+    $this->travel(3)->hours();
+
+    $this->artisan('ranetrace:test-analytics')
+        ->expectsOutputToContain('Exclude data center addresses')
+        ->expectsOutputToContain('Downloaded, copied to this machine, version 0123456789abcdef, 2 IPv4 and 1 IPv6 ranges, 3 hours old')
+        ->assertSuccessful();
+});
+
+test('ranetrace:test-analytics says when the bundled data center list is in use', function (): void {
+    $this->artisan('ranetrace:test-analytics')
+        ->expectsOutputToContain('The bundled snapshot, copied to this machine (no download has reached it yet), version ')
+        ->assertSuccessful();
+});
+
+test('ranetrace:test-analytics says when data center addresses are not excluded', function (): void {
+    Config::set('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', false);
+
+    $this->artisan('ranetrace:test-analytics')
+        ->expectsOutputToContain('Exclude data center addresses')
+        ->doesntExpectOutputToContain('Data center list')
+        ->assertSuccessful();
 });

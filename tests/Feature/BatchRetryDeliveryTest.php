@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
@@ -29,8 +30,10 @@ beforeEach(function (): void {
     $this->loadMigrationsFrom(dirname(__DIR__, 2).'/vendor/orchestra/testbench-core/laravel/migrations');
 
     // The assertions count the batch job's rows in the queue and its requests.
-    // A heartbeat would add its own of each, so its claim is held throughout.
+    // A heartbeat or a data center range refresh would add its own of each, so
+    // their claims are held throughout.
     BatchConfig::cacheStore()->forever(SendHeartbeatToRanetraceJob::DISPATCH_CLAIM_KEY, now()->timestamp);
+    BatchConfig::cacheStore()->forever(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->timestamp);
 });
 
 /**

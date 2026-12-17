@@ -19,3 +19,7 @@
 
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The bundled data center range list is searched byte by byte, so no line
+# ending conversion may touch it.
+*.bin binary
