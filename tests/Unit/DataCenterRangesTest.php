@@ -171,6 +171,18 @@ test('a new version in the cache store is picked up once the copy is ten minutes
         ->and(DataCenterRanges::describe()['version'])->toBe('fedcba9876543210');
 });
 
+test('a copy dated in the future is checked for a newer version at the next lookup', function (): void {
+    storeTestRanges();
+    DataCenterRanges::contains('203.0.113.10');
+
+    DataCenterRanges::store(dataCenterRangeList(['198.51.100.0/24'], [], 'fedcba9876543210'));
+    touch(localDataCenterCopyPath(), time() + 3600);
+
+    expect(DataCenterRanges::contains('198.51.100.10'))->toBeTrue()
+        ->and(DataCenterRanges::contains('203.0.113.10'))->toBeFalse()
+        ->and(DataCenterRanges::describe()['version'])->toBe('fedcba9876543210');
+});
+
 test('a lookup on a fresh copy does not touch the cache store', function (): void {
     storeTestRanges();
 
