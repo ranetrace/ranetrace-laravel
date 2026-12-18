@@ -63,7 +63,11 @@ class BundleDataCenterRangesCommand extends Command
 
         $target = (string) ($this->option('output') ?: DataCenterRanges::bundledPath());
 
-        file_put_contents($target, DataCenterRanges::fileContents($packed['version'], $generatedAt, $packed['ipv4'], $packed['ipv6']));
+        if (@file_put_contents($target, DataCenterRanges::fileContents($packed['version'], $generatedAt, $packed['ipv4'], $packed['ipv6'])) === false) {
+            $this->error("{$target} could not be written.");
+
+            return self::FAILURE;
+        }
 
         $this->info(sprintf(
             'Wrote %s: version %s, %d IPv4 and %d IPv6 ranges after merging.',
@@ -79,13 +83,18 @@ class BundleDataCenterRangesCommand extends Command
     /**
      * When the list was made, which the package reports as the snapshot's age.
      *
+     * An impossible date such as month 13 is parsed with a warning and rolled
+     * over into a later one, which would date the snapshot in the future and
+     * make every machine prefer it over newer downloads, so a warning refuses
+     * the date as an error does.
+     *
      * @throws InvalidArgumentException
      */
     private function generatedAt(mixed $value): int
     {
         $date = is_string($value) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $value) : false;
 
-        if ($date === false) {
+        if ($date === false || DateTimeImmutable::getLastErrors() !== false) {
             throw new InvalidArgumentException('generated_at is missing or is not a date.');
         }
 
