@@ -190,11 +190,12 @@ test('ranetrace:test-analytics says when the bundled data center list is in use'
 test('ranetrace:test-analytics says when data center addresses are not excluded', function (): void {
     Config::set('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', false);
 
-    $this->artisan('ranetrace:test-analytics')
-        ->expectsOutputToContain('Exclude data center addresses')
-        ->doesntExpectOutputToContain('Data center list')
-        ->doesntExpectOutputToContain('Drops visits from the cloud data center networks')
-        ->assertSuccessful();
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toMatch('/Exclude data center addresses\s*\|\s*❌ No/u')
+        ->not->toContain('Data center list')
+        ->not->toContain('Drops visits from the cloud data center networks');
 });
 
 test('ranetrace:test-analytics lists the data center filter last among the bot filters while it is on', function (): void {
