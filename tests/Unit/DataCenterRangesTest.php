@@ -343,7 +343,8 @@ test('a cached family cut short inside a range is a miss rather than a partial l
     replaceCachedField($family, mb_substr($cached[$family], 0, mb_strlen($cached[$family]) - $cut));
 
     expect(DataCenterRanges::contains('203.0.113.10'))->toBeFalse()
-        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY);
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY)
+        ->and(DataCenterRanges::downloadedVersion())->toBeNull();
 })->with([
     'IPv4 by one character' => ['ipv4', 1],
     'IPv4 by four characters' => ['ipv4', 4],
