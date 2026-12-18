@@ -475,7 +475,7 @@ class TrackPageVisit
     {
         HourlyWarning::write(
             self::UNTRUSTED_PROXY_WARNING_CLAIM_KEY,
-            'The application appears to sit behind a proxy it does not trust, so data center addresses cannot be told from visitors until its trusted proxies are configured',
+            'A request carried a forwarding header without coming from a trusted proxy, so its address was not checked against the data center list. If the application sits behind a proxy, configure its trusted proxies. A visitor behind a proxy of their own sends such a header too',
         );
     }
 

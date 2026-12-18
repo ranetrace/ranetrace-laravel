@@ -866,7 +866,7 @@ test('with the data center filter off a visit from a data center address is capt
     visitFrom('203.0.113.11', ['X-Forwarded-For' => '198.51.100.7']);
 
     Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
-    expect(internalLogText())->not->toContain('appears to sit behind a proxy it does not trust');
+    expect(internalLogText())->not->toContain('without coming from a trusted proxy');
 });
 
 test('before any download a visit from an address in the bundled snapshot is not captured', function (): void {
@@ -953,7 +953,7 @@ test('the untrusted proxy warning is written at most once an hour', function ():
     $this->freezeTime();
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
-    $warnings = static fn (): int => mb_substr_count(internalLogText(), 'appears to sit behind a proxy it does not trust');
+    $warnings = static fn (): int => mb_substr_count(internalLogText(), 'without coming from a trusted proxy');
 
     foreach (['203.0.113.10', '203.0.113.11'] as $address) {
         visitFrom($address, ['X-Forwarded-For' => '198.51.100.7']);
