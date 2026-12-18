@@ -11,17 +11,6 @@ function storeTestRanges(): void
 }
 
 /**
- * The cached list with one of its fields replaced.
- */
-function replaceCachedField(string $field, mixed $value): void
-{
-    $cached = BatchConfig::cacheStore()->get(DataCenterRanges::CACHE_KEY);
-    $cached[$field] = $value;
-
-    BatchConfig::cacheStore()->put(DataCenterRanges::CACHE_KEY, $cached, DataCenterRanges::CACHE_SECONDS);
-}
-
-/**
  * Write this machine's copy as a list file holding $ipv4, with a fresh
  * modification time.
  *
@@ -376,7 +365,8 @@ test('a cached family cut short inside a range is a miss rather than a partial l
     DataCenterRanges::store(dataCenterRangeList(['192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24'], ['2001:db8:1::/48', '2001:db8:9::/48']));
 
     $cached = BatchConfig::cacheStore()->get(DataCenterRanges::CACHE_KEY);
-    replaceCachedField($family, mb_substr($cached[$family], 0, mb_strlen($cached[$family]) - $cut));
+    $cached[$family] = mb_substr($cached[$family], 0, mb_strlen($cached[$family]) - $cut);
+    BatchConfig::cacheStore()->put(DataCenterRanges::CACHE_KEY, $cached, DataCenterRanges::CACHE_SECONDS);
 
     expect(DataCenterRanges::contains('203.0.113.10'))->toBeFalse()
         ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY)
