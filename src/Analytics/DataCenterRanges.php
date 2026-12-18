@@ -127,9 +127,12 @@ final class DataCenterRanges
     /**
      * The magic, the version NUL-padded to 64 bytes, `fetched_at` as an
      * unsigned 64-bit integer and the two range counts as unsigned 32-bit
-     * integers, all big-endian.
+     * integers, all big-endian: the format `unpack()` reads it with, and the
+     * one `pack()` writes it with.
      */
     private const string HEADER_FORMAT = 'a8magic/Z64version/Jfetched_at/Nipv4_ranges/Nipv6_ranges';
+
+    private const string HEADER_PACK_FORMAT = 'a8a64JNN';
 
     private const int HEADER_BYTES = 88;
 
@@ -306,7 +309,7 @@ final class DataCenterRanges
     public static function fileContents(string $version, int $fetchedAt, string $ipv4, string $ipv6): string
     {
         return pack(
-            'a8a64JNN',
+            self::HEADER_PACK_FORMAT,
             self::FILE_MAGIC,
             $version,
             $fetchedAt,
