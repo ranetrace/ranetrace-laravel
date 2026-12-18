@@ -8,7 +8,6 @@ use DateTimeImmutable;
 use Illuminate\Console\Command;
 use InvalidArgumentException;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
-use Throwable;
 
 /**
  * Writes `resources/data-center-ranges.bin`, the data center range list that
@@ -84,10 +83,12 @@ class BundleDataCenterRangesCommand extends Command
      */
     private function generatedAt(mixed $value): int
     {
-        try {
-            return (new DateTimeImmutable(is_string($value) && $value !== '' ? $value : 'invalid'))->getTimestamp();
-        } catch (Throwable) {
+        $date = is_string($value) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $value) : false;
+
+        if ($date === false) {
             throw new InvalidArgumentException('generated_at is missing or is not a date.');
         }
+
+        return $date->getTimestamp();
     }
 }

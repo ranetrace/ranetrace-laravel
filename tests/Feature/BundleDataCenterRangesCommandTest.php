@@ -56,4 +56,5 @@ test('it refuses a list the package would refuse and writes nothing', function (
 })->with([
     'an over-broad range' => [dataCenterRangeList(['0.0.0.0/0']), 'An ipv4 entry is broader than /8'],
     'no generated_at' => [array_diff_key(dataCenterRangeList(['203.0.113.0/24']), ['generated_at' => true]), 'generated_at is missing or is not a date'],
+    'a relative date' => [[...dataCenterRangeList(['203.0.113.0/24']), 'generated_at' => 'tomorrow'], 'generated_at is missing or is not a date'],
 ]);
