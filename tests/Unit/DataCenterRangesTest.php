@@ -232,6 +232,8 @@ test('an unusable copy falls through to the bundled snapshot and is replaced at 
     'empty' => [fn (string $path) => file_put_contents($path, '')],
     'another format number' => [fn (string $path) => file_put_contents($path, "RNTRDCR\x02".mb_substr((string) file_get_contents($path), 8, null, '8bit'))],
     'text' => [fn (string $path) => file_put_contents($path, str_repeat('not a list ', 20))],
+    'a version that is not hex' => [fn (string $path) => file_put_contents($path, substr_replace((string) file_get_contents($path), 'Z', 8, 1))],
+    'no IPv4 ranges' => [fn (string $path) => file_put_contents($path, DataCenterRanges::fileContents('0123456789abcdef', time(), '', str_repeat("\x20", 32)))],
 ]);
 
 test('a bundled snapshot made after the copy was fetched replaces it', function (): void {
