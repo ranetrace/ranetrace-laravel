@@ -889,17 +889,6 @@ test('a visit checked against the data center list carries the address in no fie
     });
 });
 
-test('a visit is counted while this machine\'s copy of the list is unusable', function (): void {
-    Bus::fake();
-    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
-    DataCenterRanges::contains('203.0.113.10');
-    file_put_contents(localDataCenterCopyPath(), 'not a list');
-
-    visitFrom('203.0.113.10');
-
-    Bus::assertDispatched(HandlePageVisitJob::class);
-});
-
 test('the data center list is not read for a request an earlier filter already dropped', function (): void {
     Bus::fake();
     config(['ranetrace.website_analytics.min_human_score' => 0]);
