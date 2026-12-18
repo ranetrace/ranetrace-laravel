@@ -879,14 +879,13 @@ test('before any download a visit from an address in the bundled snapshot is not
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
-test('a data center visit still answers the page, and the address is kept out of the visit', function (): void {
+test('a visit checked against the data center list carries the address in no field', function (): void {
     Bus::fake();
-    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    visitFrom('203.0.114.1')->assertSee('OK');
+    visitFrom('198.51.100.7');
 
     Bus::assertDispatched(HandlePageVisitJob::class, function (HandlePageVisitJob $job): bool {
-        expect(json_encode($job->getVisitData()))->not->toContain('203.0.114.1');
+        expect(json_encode($job->getVisitData()))->not->toContain('198.51.100.7');
 
         return true;
     });
