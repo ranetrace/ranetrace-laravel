@@ -230,11 +230,11 @@ class RanetraceAnalyticsTestCommand extends Command
 
         $list = DataCenterRanges::describe();
 
-        $description = match (true) {
-            $list['source'] === DataCenterRanges::SOURCE_LOCAL && ! $list['is_bundled_snapshot'] => 'Downloaded, copied to this machine',
-            $list['source'] === DataCenterRanges::SOURCE_LOCAL => 'The bundled snapshot, copied to this machine (no download has reached it yet)',
-            $list['source'] === DataCenterRanges::SOURCE_BUNDLED => 'The bundled snapshot, read from the package (this machine cannot keep a copy)',
-            default => 'None, so no visit is dropped for its address',
+        $description = match ($list['source']) {
+            DataCenterRanges::SOURCE_DOWNLOADED => 'Downloaded, copied to this machine',
+            DataCenterRanges::SOURCE_BUNDLED_COPY => 'The bundled snapshot, copied to this machine (no download has reached it yet)',
+            DataCenterRanges::SOURCE_BUNDLED => 'The bundled snapshot, read from the package (this machine cannot keep a copy)',
+            DataCenterRanges::SOURCE_NONE => 'None, so no visit is dropped for its address',
         };
 
         if ($list['source'] !== DataCenterRanges::SOURCE_NONE) {

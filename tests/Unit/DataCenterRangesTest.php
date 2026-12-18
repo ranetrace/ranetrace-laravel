@@ -153,7 +153,7 @@ test('the bundled snapshot is a whole list file', function (): void {
 test('with nothing downloaded the bundled snapshot is copied to this machine and answers', function (): void {
     expect(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeTrue()
         ->and(DataCenterRanges::contains('1.1.1.1'))->toBeFalse()
-        ->and(DataCenterRanges::describe())->toMatchArray(['source' => DataCenterRanges::SOURCE_LOCAL, 'is_bundled_snapshot' => true])
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY)
         ->and(DataCenterRanges::downloadedVersion())->toBeNull()
         ->and(inspectListFile((string) file_get_contents(localDataCenterCopyPath()))['whole'])->toBeTrue();
 });
@@ -162,7 +162,7 @@ test('a downloaded list replaces the bundled snapshot rather than adding to it',
     storeTestRanges();
 
     expect(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeFalse()
-        ->and(DataCenterRanges::describe())->toMatchArray(['source' => DataCenterRanges::SOURCE_LOCAL, 'is_bundled_snapshot' => false]);
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_DOWNLOADED);
 });
 
 test('a new version in the cache store is picked up once the copy is ten minutes old, and not before', function (): void {
@@ -224,7 +224,7 @@ test('an unusable copy falls through to the bundled snapshot and is replaced at 
     expireLocalDataCenterCopy();
 
     expect(DataCenterRanges::contains('203.0.113.10'))->toBeTrue()
-        ->and(DataCenterRanges::describe())->toMatchArray(['source' => DataCenterRanges::SOURCE_LOCAL, 'version' => '0123456789abcdef']);
+        ->and(DataCenterRanges::describe())->toMatchArray(['source' => DataCenterRanges::SOURCE_DOWNLOADED, 'version' => '0123456789abcdef']);
 })->with([
     'cut short inside a range' => [fn (string $path) => file_put_contents($path, mb_substr((string) file_get_contents($path), 0, -3, '8bit'))],
     'cut short inside the header' => [fn (string $path) => file_put_contents($path, mb_substr((string) file_get_contents($path), 0, 40, '8bit'))],
@@ -240,7 +240,7 @@ test('a bundled snapshot made after the copy was fetched replaces it', function 
 
     expect(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeTrue()
         ->and(DataCenterRanges::contains('198.51.100.10'))->toBeFalse()
-        ->and(DataCenterRanges::describe()['is_bundled_snapshot'])->toBeTrue();
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY);
 });
 
 test('a copy fetched after the bundled snapshot was made is kept', function (): void {
@@ -320,7 +320,7 @@ test('a cache store that cannot be read leaves the bundled snapshot in use and t
 
     expect(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeTrue()
         ->and(DataCenterRanges::contains('1.1.1.1'))->toBeFalse()
-        ->and(DataCenterRanges::describe()['is_bundled_snapshot'])->toBeTrue()
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY)
         ->and(DataCenterRanges::downloadedVersion())->toBeNull()
         ->and(internalLogText())->toContain('A data center range cache entry could not be read from the cache store {"key":"ranetrace:data_center_ranges:version"');
 });
@@ -338,7 +338,7 @@ test('a cached list of the wrong shape is a miss', function (mixed $cached): voi
     BatchConfig::cacheStore()->put(DataCenterRanges::VERSION_KEY, '0123456789abcdef', 60);
 
     expect(DataCenterRanges::contains('203.0.113.10'))->toBeFalse()
-        ->and(DataCenterRanges::describe()['is_bundled_snapshot'])->toBeTrue()
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY)
         ->and(DataCenterRanges::downloadedVersion())->toBeNull();
 })->with([
     'a string' => ['203.0.113.0/24'],
@@ -358,7 +358,7 @@ test('a cached family cut short inside a range is a miss rather than a partial l
     replaceCachedField($family, mb_substr($cached[$family], 0, mb_strlen($cached[$family]) - $cut));
 
     expect(DataCenterRanges::contains('203.0.113.10'))->toBeFalse()
-        ->and(DataCenterRanges::describe()['is_bundled_snapshot'])->toBeTrue();
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED_COPY);
 })->with([
     'IPv4 by one character' => ['ipv4', 1],
     'IPv4 by four characters' => ['ipv4', 4],
@@ -468,12 +468,11 @@ test('the description names the copy this machine searches', function (): void {
     $this->travel(3)->hours();
 
     expect(DataCenterRanges::describe())->toBe([
-        'source' => DataCenterRanges::SOURCE_LOCAL,
+        'source' => DataCenterRanges::SOURCE_DOWNLOADED,
         'version' => '0123456789abcdef',
         'ipv4_ranges' => 1,
         'ipv6_ranges' => 1,
         'age_seconds' => 3 * 3600,
-        'is_bundled_snapshot' => false,
     ]);
 });
 

@@ -39,7 +39,7 @@ test('it writes a snapshot the package searches as a list', function (): void {
         ->and(DataCenterRanges::contains('203.0.112.1'))->toBeTrue()
         ->and(DataCenterRanges::contains('2001:db8:1::1'))->toBeTrue()
         ->and(DataCenterRanges::describe())->toMatchArray([
-            'source' => DataCenterRanges::SOURCE_LOCAL,
+            'source' => DataCenterRanges::SOURCE_DOWNLOADED,
             'version' => '0123456789abcdef',
             'ipv4_ranges' => 1,
             'ipv6_ranges' => 1,

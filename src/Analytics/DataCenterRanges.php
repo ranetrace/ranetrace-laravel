@@ -90,10 +90,25 @@ final class DataCenterRanges
      */
     public const int TIMEOUT_SECONDS = 30;
 
-    public const string SOURCE_LOCAL = 'local';
+    /**
+     * `describe()`: this machine's copy holds a downloaded list.
+     */
+    public const string SOURCE_DOWNLOADED = 'downloaded';
 
+    /**
+     * `describe()`: this machine's copy holds the bundled snapshot.
+     */
+    public const string SOURCE_BUNDLED_COPY = 'bundled_copy';
+
+    /**
+     * `describe()`: the bundled snapshot is read from the package, because no
+     * copy can be kept on this machine.
+     */
     public const string SOURCE_BUNDLED = 'bundled';
 
+    /**
+     * `describe()`: there is no list to search.
+     */
     public const string SOURCE_NONE = 'none';
 
     /**
@@ -234,7 +249,7 @@ final class DataCenterRanges
      * The list this machine searches, for diagnostics, after the same check
      * for a newer version a lookup makes.
      *
-     * @return array{source: string, version: string|null, ipv4_ranges: int, ipv6_ranges: int, age_seconds: int|null, is_bundled_snapshot: bool}
+     * @return array{source: self::SOURCE_*, version: string|null, ipv4_ranges: int, ipv6_ranges: int, age_seconds: int|null}
      */
     public static function describe(): array
     {
@@ -242,16 +257,20 @@ final class DataCenterRanges
             $bundled = self::readHeaderOf(self::bundledPath());
 
             foreach (self::filesToSearch() as $path) {
-                $header = self::readHeaderOf($path);
+                $isBundledFile = $path === self::bundledPath();
+                $header = $isBundledFile ? $bundled : self::readHeaderOf($path);
 
                 if ($header !== null) {
                     return [
-                        'source' => $path === self::bundledPath() ? self::SOURCE_BUNDLED : self::SOURCE_LOCAL,
+                        'source' => match (true) {
+                            $isBundledFile => self::SOURCE_BUNDLED,
+                            $header['version'] === ($bundled['version'] ?? null) => self::SOURCE_BUNDLED_COPY,
+                            default => self::SOURCE_DOWNLOADED,
+                        },
                         'version' => $header['version'],
                         'ipv4_ranges' => $header['ipv4_ranges'],
                         'ipv6_ranges' => $header['ipv6_ranges'],
                         'age_seconds' => max(0, now()->getTimestamp() - $header['fetched_at']),
-                        'is_bundled_snapshot' => $header['version'] === ($bundled['version'] ?? null),
                     ];
                 }
             }
@@ -259,7 +278,7 @@ final class DataCenterRanges
             InternalLogger::warning('The data center range list could not be described', ['exception' => $e->getMessage()]);
         }
 
-        return ['source' => self::SOURCE_NONE, 'version' => null, 'ipv4_ranges' => 0, 'ipv6_ranges' => 0, 'age_seconds' => null, 'is_bundled_snapshot' => false];
+        return ['source' => self::SOURCE_NONE, 'version' => null, 'ipv4_ranges' => 0, 'ipv6_ranges' => 0, 'age_seconds' => null];
     }
 
     /**
