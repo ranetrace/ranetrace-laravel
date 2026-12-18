@@ -16,7 +16,7 @@ This package is the inside half for Laravel 12 and 13: it captures errors, logs,
 | Errors: unhandled and reported exceptions, with stack frames and the source lines around them | On | `RANETRACE_ERRORS_ENABLED` | [Error tracking](https://ranetrace.com/docs/error-tracking) |
 | Events: the moments that matter to you, such as a sale or a sign-up | On | `RANETRACE_EVENTS_ENABLED` | [Event tracking](https://ranetrace.com/docs/event-tracking) |
 | Logs: a `ranetrace` log channel for your log stack, `notice` and up | Off | `RANETRACE_LOGGING_ENABLED` | [Centralized logging](https://ranetrace.com/docs/centralized-logging) |
-| Website analytics: page visits without cookies, with bots filtered out, also those in cloud data centers | Off | `RANETRACE_WEBSITE_ANALYTICS_ENABLED` | [Website analytics](https://ranetrace.com/docs/website-analytics) |
+| Website analytics: page visits without cookies, with bots filtered out, including those that run in cloud data centers | Off | `RANETRACE_WEBSITE_ANALYTICS_ENABLED` | [Website analytics](https://ranetrace.com/docs/website-analytics) |
 | JavaScript errors: the errors in your visitors' browsers, with breadcrumbs | Off | `RANETRACE_JAVASCRIPT_ERRORS_ENABLED` | [JavaScript errors](https://ranetrace.com/docs/javascript-errors) |
 
 Nothing is captured until `RANETRACE_KEY` is set. `RANETRACE_ENABLED` is the master switch over every feature and defaults to `true`.
