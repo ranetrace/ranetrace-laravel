@@ -597,19 +597,20 @@ final class DataCenterRanges
      */
     private static function readStored(): ?array
     {
-        return self::decode(self::readCache());
+        return self::decode(self::readCacheEntry(self::CACHE_KEY));
     }
 
     /**
-     * The raw cached list, or null when the store cannot be read. A broken
-     * store is logged and treated as a miss.
+     * The raw value under the key, or null when the store cannot be read. A
+     * broken store is logged and treated as a miss.
      */
-    private static function readCache(): mixed
+    private static function readCacheEntry(string $key): mixed
     {
         try {
-            return BatchConfig::cacheStore()->get(self::CACHE_KEY);
+            return BatchConfig::cacheStore()->get($key);
         } catch (Throwable $e) {
-            InternalLogger::warning('The data center range list could not be read from the cache store', [
+            InternalLogger::warning('A data center range cache entry could not be read from the cache store', [
+                'key' => $key,
                 'exception' => $e->getMessage(),
             ]);
 
@@ -619,15 +620,7 @@ final class DataCenterRanges
 
     private static function readCachedVersion(): ?string
     {
-        try {
-            $version = BatchConfig::cacheStore()->get(self::VERSION_KEY);
-        } catch (Throwable $e) {
-            InternalLogger::warning('The data center range version could not be read from the cache store', [
-                'exception' => $e->getMessage(),
-            ]);
-
-            return null;
-        }
+        $version = self::readCacheEntry(self::VERSION_KEY);
 
         return is_string($version) && preg_match(self::VERSION_PATTERN, $version) === 1 ? $version : null;
     }

@@ -305,7 +305,7 @@ test('a cache store that cannot be read leaves the bundled snapshot in use and t
         ->and(DataCenterRanges::contains('1.1.1.1'))->toBeFalse()
         ->and(DataCenterRanges::describe()['is_bundled_snapshot'])->toBeTrue()
         ->and(DataCenterRanges::downloadedVersion())->toBeNull()
-        ->and(internalLogText())->toContain('The data center range version could not be read from the cache store');
+        ->and(internalLogText())->toContain('A data center range cache entry could not be read from the cache store {"key":"ranetrace:data_center_ranges:version"');
 });
 
 test('a cache store that cannot be written refuses the list without throwing', function (): void {
