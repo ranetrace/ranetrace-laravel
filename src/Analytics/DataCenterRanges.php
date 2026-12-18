@@ -348,7 +348,7 @@ final class DataCenterRanges
             return true;
         }
 
-        if (! self::touch($path)) {
+        if (! self::markChecked($path)) {
             self::warnUnwritable($path);
 
             return false;
@@ -415,9 +415,10 @@ final class DataCenterRanges
     }
 
     /**
-     * Create the file, or move its modification time to now.
+     * Create the directory and the file when they are missing, and move the
+     * file's modification time to now, the moment of this check.
      */
-    private static function touch(string $path): bool
+    private static function markChecked(string $path): bool
     {
         $directory = dirname($path);
 
