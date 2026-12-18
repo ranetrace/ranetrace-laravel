@@ -39,8 +39,9 @@
     and a hidden prerender is filtered by the visibility checks below.
 
     It does not tell a person from automation that drives a real browser: a
-    headless Chrome runs this like any browser and is verified too. Those are
-    kept out by where they run, in `DataCenterRanges`.
+    headless Chrome runs this like any browser and is verified too. Those that
+    run in a cloud data center are kept out by their address, which
+    `TrackPageVisit` checks against `DataCenterRanges`.
 
     It starts at once rather than on `load`. The directive sits before
     `</body>`, so the document is parsed by the time this runs, and waiting for
