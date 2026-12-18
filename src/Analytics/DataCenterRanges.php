@@ -203,12 +203,7 @@ final class DataCenterRanges
             return false;
         }
 
-        return self::write([
-            'version' => $packed['version'],
-            'fetched_at' => now()->getTimestamp(),
-            'ipv4' => base64_encode($packed['ipv4']),
-            'ipv6' => base64_encode($packed['ipv6']),
-        ]);
+        return self::write([...$packed, 'fetched_at' => now()->getTimestamp()]);
     }
 
     /**
@@ -382,7 +377,7 @@ final class DataCenterRanges
         $cachedVersion = self::readCachedVersion();
 
         if ($cachedVersion !== null && $cachedVersion !== ($current['version'] ?? null)) {
-            $downloaded = self::decode(self::readCache());
+            $downloaded = self::readStored();
 
             if ($downloaded !== null && ($newest === null || $downloaded['fetched_at'] >= $newest['fetched_at'])) {
                 $newest = ['version' => $downloaded['version'], 'fetched_at' => $downloaded['fetched_at']];
@@ -595,25 +590,14 @@ final class DataCenterRanges
     }
 
     /**
-     * The downloaded list as it is cached, when it has the right shape.
+     * The downloaded list in the cache store, with its families decoded to
+     * binary, when it has the right shape.
      *
      * @return StoredList|null
      */
     private static function readStored(): ?array
     {
-        $cached = self::readCache();
-
-        if (self::decode($cached) === null) {
-            return null;
-        }
-
-        /** @var StoredList $cached */
-        return [
-            'version' => $cached['version'],
-            'fetched_at' => $cached['fetched_at'],
-            'ipv4' => $cached['ipv4'],
-            'ipv6' => $cached['ipv6'],
-        ];
+        return self::decode(self::readCache());
     }
 
     /**
@@ -685,8 +669,8 @@ final class DataCenterRanges
     }
 
     /**
-     * Store the list, then its version: a machine that sees the new version
-     * finds the list it names.
+     * Store the list, its families base64-encoded, then its version: a machine
+     * that sees the new version finds the list it names.
      *
      * @param  StoredList  $list
      */
@@ -694,8 +678,14 @@ final class DataCenterRanges
     {
         try {
             $store = BatchConfig::cacheStore();
+            $cached = [
+                'version' => $list['version'],
+                'fetched_at' => $list['fetched_at'],
+                'ipv4' => base64_encode($list['ipv4']),
+                'ipv6' => base64_encode($list['ipv6']),
+            ];
 
-            return $store->put(self::CACHE_KEY, $list, self::CACHE_SECONDS)
+            return $store->put(self::CACHE_KEY, $cached, self::CACHE_SECONDS)
                 && $store->put(self::VERSION_KEY, $list['version'], self::CACHE_SECONDS);
         } catch (Throwable $e) {
             InternalLogger::error('The data center range list could not be written to the cache store', [
