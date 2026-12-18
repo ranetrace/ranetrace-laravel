@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Analytics;
 
 use InvalidArgumentException;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\HourlyWarning;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Throwable;
 
@@ -111,9 +112,9 @@ final class DataCenterRanges
 
     /**
      * Held for an hour after the warning that this machine cannot keep a
-     * copy, so the warning is not written on every page view.
+     * copy.
      */
-    public const string UNWRITABLE_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:unwritable_warned';
+    private const string UNWRITABLE_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:unwritable_warned';
 
     private const string VERSION_PATTERN = '/^[a-f0-9]{8,64}$/D';
 
@@ -143,12 +144,6 @@ final class DataCenterRanges
      * The first twelve bytes of an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`).
      */
     private const string IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
-
-    /**
-     * When this process last warned that the copy cannot be kept, for a cache
-     * store that cannot hold the warning's claim either.
-     */
-    private static ?int $unwritableWarnedAt = null;
 
     /**
      * Whether the address is inside a listed range. False for anything that
@@ -437,21 +432,11 @@ final class DataCenterRanges
      */
     private static function warnUnwritable(string $path): void
     {
-        try {
-            $isClaimed = BatchConfig::cacheStore()->add(self::UNWRITABLE_WARNING_CLAIM_KEY, time(), 3600);
-        } catch (Throwable) {
-            $isClaimed = self::$unwritableWarnedAt === null || time() - self::$unwritableWarnedAt >= 3600;
-        }
-
-        if (! $isClaimed) {
-            return;
-        }
-
-        self::$unwritableWarnedAt = time();
-
-        InternalLogger::warning('The data center range list cannot be kept on this machine because its file cannot be written, so the bundled snapshot is used', [
-            'path' => $path,
-        ]);
+        HourlyWarning::write(
+            self::UNWRITABLE_WARNING_CLAIM_KEY,
+            'The data center range list cannot be kept on this machine because its file cannot be written, so the bundled snapshot is used',
+            ['path' => $path],
+        );
     }
 
     /**

@@ -17,6 +17,7 @@ use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\HourlyWarning;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -87,7 +88,7 @@ class TrackPageVisit
     /**
      * Held for an hour after the warning about an untrusted proxy.
      */
-    private const string UNTRUSTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:untrusted_proxy_warned';
+    private const string UNTRUSTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:untrusted_proxy_warned';
 
     /**
      * Per-worker cache of the CrawlerDetect instance: the library's internal
@@ -446,21 +447,12 @@ class TrackPageVisit
         return false;
     }
 
-    /**
-     * At most once an hour, through a cache claim. A store that cannot hold
-     * the claim costs the warning, never the visit.
-     */
     private function warnAboutUntrustedProxy(): void
     {
-        try {
-            if (! BatchConfig::cacheStore()->add(self::UNTRUSTED_PROXY_WARNING_CLAIM_KEY, now()->getTimestamp(), 3600)) {
-                return;
-            }
-
-            InternalLogger::warning('The application appears to sit behind a proxy it does not trust, so data center addresses cannot be told from visitors until its trusted proxies are configured');
-        } catch (Throwable) {
-            return;
-        }
+        HourlyWarning::write(
+            self::UNTRUSTED_PROXY_WARNING_CLAIM_KEY,
+            'The application appears to sit behind a proxy it does not trust, so data center addresses cannot be told from visitors until its trusted proxies are configured',
+        );
     }
 
     /**

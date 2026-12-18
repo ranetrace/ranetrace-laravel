@@ -298,6 +298,23 @@ test('a machine that cannot write its copy answers from the bundled snapshot, th
     }
 });
 
+test('a machine that cannot write its copy, with a cache store that cannot hold the warning claim, answers and writes no warning', function (): void {
+    $directory = dirname(localDataCenterCopyPath());
+    mkdir($directory, 0755, true);
+    chmod($directory, 0555);
+    useBatchCacheStoreThatThrows();
+
+    try {
+        expect(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeTrue()
+            ->and(DataCenterRanges::contains(TENCENT_CLOUD_ADDRESS))->toBeTrue()
+            ->and(internalLogText())
+            ->not->toContain('cannot be kept on this machine')
+            ->not->toContain('Data center range lookup failed');
+    } finally {
+        chmod($directory, 0755);
+    }
+});
+
 test('a cache store that cannot be read leaves the bundled snapshot in use and throws nothing', function (): void {
     useBatchCacheStoreThatThrows();
 
