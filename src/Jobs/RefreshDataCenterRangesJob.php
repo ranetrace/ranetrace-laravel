@@ -121,9 +121,8 @@ class RefreshDataCenterRangesJob implements ShouldQueue
         }
 
         if ($status === 304) {
+            // renew() logs why it could not keep the list.
             if (! DataCenterRanges::renew()) {
-                InternalLogger::warning('The API said the data center range list is current, but there is no downloaded list to keep');
-
                 return false;
             }
 

@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
@@ -36,6 +38,16 @@ function storeListAndClaim(): void
 function refreshClaimIsHeld(): bool
 {
     return BatchConfig::cacheStore()->has(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY);
+}
+
+/**
+ * Make Ranetrace's cache store $store, a double of the array store.
+ */
+function useRangesJobCacheStore(ArrayStore $store): void
+{
+    Cache::extend('ranetrace-ranges-job', fn () => Cache::repository($store));
+    Config::set('cache.stores.ranges-job', ['driver' => 'ranetrace-ranges-job']);
+    Config::set('ranetrace.batch.cache_driver', 'ranges-job');
 }
 
 test('a list the API sends is stored', function (): void {
@@ -105,9 +117,67 @@ test('an answer that the list is current with no downloaded list left asks again
 
     handleDataCenterRangesJob();
 
+    expect((string) file_get_contents(InternalLogger::todaysFile()))->toContain('there is no downloaded list to keep');
+
     $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS)->seconds();
 
     expect(refreshClaimIsHeld())->toBeFalse();
+});
+
+test('a list the cache store refuses to hold without throwing is logged and asked for again within the hour', function (): void {
+    $this->freezeTime();
+    // As Memcached answers for an item over its size limit.
+    useRangesJobCacheStore(new class extends ArrayStore
+    {
+        public function put($key, $value, $seconds): bool
+        {
+            return $key === DataCenterRanges::CACHE_KEY ? false : parent::put($key, $value, $seconds);
+        }
+    });
+    BatchConfig::cacheStore()->add(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->getTimestamp(), RefreshDataCenterRangesJob::DISPATCH_CLAIM_SECONDS);
+    Http::fake(['api.ranetrace.com/*' => Http::response(dataCenterRangeList(['198.51.100.0/24'], [], 'fedcba9876543210'))]);
+
+    handleDataCenterRangesJob();
+
+    $log = is_file(InternalLogger::todaysFile()) ? (string) file_get_contents(InternalLogger::todaysFile()) : '';
+
+    expect(DataCenterRanges::downloadedVersion())->toBeNull()
+        ->and($log)->toContain('The data center range list could not be written to the cache store {"reason":');
+
+    $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS - 1)->seconds();
+
+    expect(refreshClaimIsHeld())->toBeTrue();
+
+    $this->travel(1)->seconds();
+
+    expect(refreshClaimIsHeld())->toBeFalse();
+});
+
+test('an answer that the list is current whose renewal cannot be written logs the write, not a missing list', function (): void {
+    $store = new class extends ArrayStore
+    {
+        public bool $throwsOnPut = false;
+
+        public function put($key, $value, $seconds): bool
+        {
+            if ($this->throwsOnPut) {
+                throw new RuntimeException('cache backend unavailable');
+            }
+
+            return parent::put($key, $value, $seconds);
+        }
+    };
+    useRangesJobCacheStore($store);
+    storeListAndClaim();
+    $store->throwsOnPut = true;
+    Http::fake(['api.ranetrace.com/*' => Http::response(null, 304)]);
+
+    handleDataCenterRangesJob();
+
+    $log = (string) file_get_contents(InternalLogger::todaysFile());
+
+    expect($log)->toContain('The data center range list could not be written to the cache store {"exception":"cache backend unavailable"}')
+        ->and($log)->not->toContain('there is no downloaded list to keep');
 });
 
 test('an answer without a usable list keeps the current list, asks again within the hour and pauses nothing', function (Closure $answer, string $logged): void {

@@ -223,13 +223,16 @@ final class DataCenterRanges
 
     /**
      * Keep the downloaded list for another full lifetime, for an answer that
-     * says it is still current. False when there is no downloaded list to keep.
+     * says it is still current. False, and logged, when there is no downloaded
+     * list to keep or it cannot be written again.
      */
     public static function renew(): bool
     {
         $stored = self::readStored();
 
         if ($stored === null) {
+            InternalLogger::warning('The API said the data center range list is current, but there is no downloaded list to keep');
+
             return false;
         }
 
@@ -677,7 +680,9 @@ final class DataCenterRanges
 
     /**
      * Store the list, its families base64-encoded, then its version: a machine
-     * that sees the new version finds the list it names.
+     * that sees the new version finds the list it names. A store can refuse a
+     * write without throwing (Memcached for an item over its size limit), and
+     * that is logged like a store that throws.
      *
      * @param  StoredList  $list
      */
@@ -692,15 +697,19 @@ final class DataCenterRanges
                 'ipv6' => base64_encode($list['ipv6']),
             ];
 
-            return $store->put(self::CACHE_KEY, $cached, self::CACHE_SECONDS)
-                && $store->put(self::VERSION_KEY, $list['version'], self::CACHE_SECONDS);
-        } catch (Throwable $e) {
-            InternalLogger::error('The data center range list could not be written to the cache store', [
-                'exception' => $e->getMessage(),
-            ]);
+            if ($store->put(self::CACHE_KEY, $cached, self::CACHE_SECONDS)
+                && $store->put(self::VERSION_KEY, $list['version'], self::CACHE_SECONDS)) {
+                return true;
+            }
 
-            return false;
+            $context = ['reason' => 'The cache store refused the write'];
+        } catch (Throwable $e) {
+            $context = ['exception' => $e->getMessage()];
         }
+
+        InternalLogger::error('The data center range list could not be written to the cache store', $context);
+
+        return false;
     }
 
     /**
