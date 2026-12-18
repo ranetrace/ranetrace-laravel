@@ -75,7 +75,7 @@ The API's answer changes nothing in the application: no pause, no retry. A heart
 
 ## Data center list download
 
-While website analytics captures and `website_analytics.bot_detection.exclude_data_center_ips` is on, a run also dispatches a job that downloads the list of data center address ranges, at most once a day, on the same queue as the batch jobs. A download that fails leaves the list in place, writes "Data center range list was not refreshed" to the `ranetrace_internal` log with the status the API answered, and is tried again an hour later. It sets and lifts no pause. The `ranetrace-analytics` skill covers what the list is for.
+While website analytics captures and `website_analytics.bot_detection.exclude_data_center_ips` is on, a run also dispatches a job that downloads the list of data center address ranges, at most once a day, on the same queue as the batch jobs. A download that fails leaves the list in place, writes the reason to the `ranetrace_internal` log in a line that names the data center range list (search the log for "data center range"), and is tried again an hour later. It sets and lifts no pause. The `ranetrace-analytics` skill covers what the list is for.
 
 ## Configuration
 
