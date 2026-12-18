@@ -8,6 +8,7 @@ use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\InternalLogger;
 
 test('a run dispatches one data center range refresh on the batch queue', function (): void {
     Bus::fake();
@@ -90,23 +91,19 @@ test('with the master switch off no refresh is dispatched', function (): void {
     Bus::assertNotDispatched(RefreshDataCenterRangesJob::class);
 });
 
-test('a refresh that cannot be dispatched leaves the run successful with the heartbeat dispatched', function (): void {
-    $heartbeats = 0;
+test('a refresh that cannot be dispatched leaves the run successful and logs why', function (): void {
     Bus::shouldReceive('dispatch')
         ->with(Mockery::type(RefreshDataCenterRangesJob::class))
         ->once()
         ->andThrow(new RuntimeException('queue backend unavailable'));
-    Bus::shouldReceive('dispatch')
-        ->with(Mockery::type(SendHeartbeatToRanetraceJob::class))
-        ->andReturnUsing(function () use (&$heartbeats): void {
-            $heartbeats++;
-        });
+    Bus::shouldReceive('dispatch')->with(Mockery::type(SendHeartbeatToRanetraceJob::class));
 
     $this->artisan('ranetrace:work')
         ->doesntExpectOutput('Dispatched data center range refresh job.')
         ->assertSuccessful();
 
-    expect($heartbeats)->toBe(1);
+    expect((string) file_get_contents(InternalLogger::todaysFile()))
+        ->toContain('Data center range refresh job could not be dispatched {"exception":"queue backend unavailable"}');
 });
 
 test('a refresh that could not be dispatched is tried again an hour later', function (): void {
