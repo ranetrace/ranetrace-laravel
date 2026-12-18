@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
@@ -845,10 +846,7 @@ test('a visit from a data center address is not captured, and one from just outs
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24'], ['2001:db8:1::/48']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => $address])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom($address);
 
     $isCaptured
         ? Bus::assertDispatched(HandlePageVisitJob::class)
@@ -868,10 +866,7 @@ test('with the data center filter off a visit from a data center address is capt
     config(['ranetrace.website_analytics.bot_detection.exclude_data_center_ips' => false]);
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10');
 
     Bus::assertDispatched(HandlePageVisitJob::class);
 });
@@ -879,10 +874,7 @@ test('with the data center filter off a visit from a data center address is capt
 test('before any download a visit from an address in the bundled snapshot is not captured', function (): void {
     Bus::fake();
 
-    $this->withServerVariables(['REMOTE_ADDR' => '43.172.0.1'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom('43.172.0.1');
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
@@ -891,11 +883,7 @@ test('a data center visit still answers the page, and the address is kept out of
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.114.1'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk()
-        ->assertSee('OK');
+    visitFrom('203.0.114.1')->assertSee('OK');
 
     Bus::assertDispatched(HandlePageVisitJob::class, function (HandlePageVisitJob $job): bool {
         expect(json_encode($job->getVisitData()))->not->toContain('203.0.114.1');
@@ -910,10 +898,7 @@ test('a visit is counted while this machine\'s copy of the list is unusable', fu
     DataCenterRanges::contains('203.0.113.10');
     file_put_contents(localDataCenterCopyPath(), 'not a list');
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10');
 
     Bus::assertDispatched(HandlePageVisitJob::class);
 });
@@ -922,17 +907,11 @@ test('the data center list is not read for a request an earlier filter already d
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders(browserHeadersWithUserAgent('Googlebot/2.1 (+http://www.google.com/bot.html)'))
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10', ['User-Agent' => 'Googlebot/2.1 (+http://www.google.com/bot.html)']);
 
     expect(is_file(localDataCenterCopyPath()))->toBeFalse();
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10');
 
     expect(is_file(localDataCenterCopyPath()))->toBeTrue();
     Bus::assertNotDispatched(HandlePageVisitJob::class);
@@ -942,10 +921,7 @@ test('behind a proxy the application does not trust a visit from a listed addres
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders([...humanBrowserHeaders(), $header => $value])
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10', [$header => $value]);
 
     Bus::assertDispatched(HandlePageVisitJob::class);
 })->with([
@@ -958,10 +934,7 @@ test('without a forwarding header a visit from a listed address is not counted',
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->withHeaders(humanBrowserHeaders())
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.10');
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
@@ -971,10 +944,7 @@ test('through a trusted proxy the forwarded visitor address decides, whatever th
     TrustProxies::at([$proxy]);
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    $this->withServerVariables(['REMOTE_ADDR' => $proxy])
-        ->withHeaders([...humanBrowserHeaders(), 'X-Forwarded-For' => $visitor])
-        ->get('/')
-        ->assertOk();
+    visitFrom($proxy, ['X-Forwarded-For' => $visitor]);
 
     $isCaptured
         ? Bus::assertDispatched(HandlePageVisitJob::class)
@@ -991,20 +961,14 @@ test('the untrusted proxy warning is written at most once an hour', function ():
     $warnings = static fn (): int => mb_substr_count(internalLogText(), 'appears to sit behind a proxy it does not trust');
 
     foreach (['203.0.113.10', '203.0.113.11'] as $address) {
-        $this->withServerVariables(['REMOTE_ADDR' => $address])
-            ->withHeaders([...humanBrowserHeaders(), 'X-Forwarded-For' => '198.51.100.7'])
-            ->get('/')
-            ->assertOk();
+        visitFrom($address, ['X-Forwarded-For' => '198.51.100.7']);
     }
 
     expect($warnings())->toBe(1);
 
     $this->travel(3600)->seconds();
 
-    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.12'])
-        ->withHeaders([...humanBrowserHeaders(), 'X-Forwarded-For' => '198.51.100.7'])
-        ->get('/')
-        ->assertOk();
+    visitFrom('203.0.113.12', ['X-Forwarded-For' => '198.51.100.7']);
 
     expect($warnings())->toBe(2);
 });
@@ -1026,6 +990,20 @@ function captureThroughMiddleware(string $uri, string $method = 'GET'): void
         $request,
         fn (): Illuminate\Http\Response => response('OK')
     );
+}
+
+/**
+ * Request the home page from $address with a real browser's headers, the
+ * given ones added or replaced, and check that the page still answers.
+ *
+ * @param  array<string, string>  $headers
+ */
+function visitFrom(string $address, array $headers = []): TestResponse
+{
+    return test()->withServerVariables(['REMOTE_ADDR' => $address])
+        ->withHeaders([...humanBrowserHeaders(), ...$headers])
+        ->get('/')
+        ->assertOk();
 }
 
 /**
