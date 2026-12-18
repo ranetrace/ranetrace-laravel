@@ -271,10 +271,12 @@ class TrackPageVisit
 
         // Last, so the list is read only for a request every other filter let
         // through: a headless browser in a cloud data center passes them all.
-        if (config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)
-            && ! $this->seemsBehindUntrustedProxy($request)
-            && DataCenterRanges::contains($request->ip())) {
-            return;
+        if (config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+            if ($this->seemsBehindUntrustedProxy($request)) {
+                $this->warnAboutUntrustedProxy();
+            } elseif (DataCenterRanges::contains($request->ip())) {
+                return;
+            }
         }
 
         $visitData = self::buildVisitData($request, $humanScore);
@@ -438,8 +440,6 @@ class TrackPageVisit
 
         foreach (self::FORWARDING_HEADERS as $header) {
             if ($request->headers->has($header)) {
-                $this->warnAboutUntrustedProxy();
-
                 return true;
             }
         }
