@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Workbench\App\Console;
 
 use Illuminate\Console\Command;
+use InvalidArgumentException;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -17,8 +19,9 @@ use Throwable;
 
 /**
  * The release gate: capture test items of all five types through the
- * package's own test commands, send them to the API, then the heartbeat, and
- * say for each whether the API took it. Run it from the checkout at the commit
+ * package's own test commands, send them to the API, then the heartbeat, then
+ * ask for the data center list, and say for each whether the API took it or
+ * served what this commit takes. Run it from the checkout at the commit
  * about to be tagged, before the tag:
  *
  *     vendor/bin/testbench release:check
@@ -36,6 +39,11 @@ use Throwable;
  * watches a website only once heartbeats have kept arriving for a while, so
  * the one heartbeat of a check does not make that website read as stopped.
  *
+ * The data center list is the one GET this package makes, asked for whole so
+ * the API never answers 304. A 404 means the deployed backend has no such
+ * endpoint, and a list {@see DataCenterRanges::pack()} refuses would leave
+ * every install on the bundled snapshot, so either one fails the check.
+ *
  * The key is an ingest key of a website kept for this check, read from a file
  * so that it is never typed into a command line: the file named as the
  * argument, else by RANETRACE_RELEASE_KEY_FILE, else
@@ -49,7 +57,7 @@ class ReleaseCheckCommand extends Command
 {
     protected $signature = 'release:check {key-file? : The file that holds the ingest key of the release check website}';
 
-    protected $description = 'Before a tag: send test items of every type and a heartbeat to the Ranetrace API and fail when it refuses one';
+    protected $description = 'Before a tag: send test items of every type and a heartbeat to the Ranetrace API, ask for the data center list, and fail when it refuses one or serves a list this commit refuses';
 
     public function handle(): int
     {
@@ -81,7 +89,7 @@ class ReleaseCheckCommand extends Command
         $client = new RanetraceApiClient($key);
         $buffer = new RanetraceBatchBuffer;
         $types = Endpoints::table()->types();
-        $width = max(array_map(mb_strlen(...), $types));
+        $width = max(array_map(mb_strlen(...), [...$types, 'heartbeat', 'data center list']));
         $every = true;
 
         $this->line("Release check against {$client->baseUrl()}");
@@ -99,9 +107,14 @@ class ReleaseCheckCommand extends Command
 
         $this->line(sprintf("  %-{$width}s  %s", 'heartbeat', $line));
 
+        [$taken, $line] = $this->fetchDataCenterList($client);
+        $every = $every && $taken;
+
+        $this->line(sprintf("  %-{$width}s  %s", 'data center list', $line));
+
         $this->newLine();
         $this->line($every
-            ? 'The API took every item of every type, and the heartbeat.'
+            ? 'The API took every item of every type and the heartbeat, and served a data center list this commit takes.'
             : 'The API did not take everything this commit sends. Do not tag: find out which side is behind first.');
 
         return $every ? self::SUCCESS : self::FAILURE;
@@ -157,6 +170,38 @@ class ReleaseCheckCommand extends Command
         $answer = $client->sendHeartbeat(Heartbeat::forPackage(Endpoints::SDK, Endpoints::PACKAGE));
 
         return [Heartbeat::accepted($answer), Heartbeat::answerLine($answer, $client->baseUrl())];
+    }
+
+    /**
+     * Ask for the whole data center list, and check it as a downloaded list
+     * is checked.
+     *
+     * @return array{0: bool, 1: string} Whether the API served a list this commit takes, and its line.
+     */
+    private function fetchDataCenterList(RanetraceApiClient $client): array
+    {
+        $result = $client->fetchDataCenterRanges(null);
+
+        if ($result['status'] === 0) {
+            return [false, "failed: could not reach {$client->baseUrl()} (".($result['error'] ?? 'unknown network error').')'];
+        }
+
+        if ($result['status'] !== 200 || ! $result['success']) {
+            return [false, "refused: the API answered {$result['status']} (".ResponsePolicy::errorMessage($result['data'], 'no message').')'];
+        }
+
+        try {
+            $packed = DataCenterRanges::pack($result['data']);
+        } catch (InvalidArgumentException $refusal) {
+            return [false, 'refused by this commit: '.$refusal->getMessage()];
+        }
+
+        return [true, sprintf(
+            'version %s, %d IPv4 and %d IPv6 ranges',
+            $packed['version'],
+            intdiv(mb_strlen($packed['ipv4'], '8bit'), DataCenterRanges::IPV4_RECORD_BYTES),
+            intdiv(mb_strlen($packed['ipv6'], '8bit'), DataCenterRanges::IPV6_RECORD_BYTES),
+        )];
     }
 
     /**

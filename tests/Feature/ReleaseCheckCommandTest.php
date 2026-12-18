@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Php\Http\Heartbeat;
 use Workbench\App\Console\ReleaseCheckCommand;
@@ -12,18 +13,28 @@ use Workbench\App\Console\ReleaseCheckCommand;
 /**
  * The workbench's `release:check`, run as a release session runs it, against
  * a faked API that counts the items of each batch as processed, or as failed
- * for the endpoint path named in $refuses, and answers the heartbeat with
- * $heartbeatStatus.
+ * for the endpoint path named in $refuses, answers the heartbeat with
+ * $heartbeatStatus, and answers the data center list request with
+ * $listStatus and, on a 200, with $list (a valid list when null).
  *
+ * @param  array<string, mixed>|null  $list
  * @return array{0: int, 1: string}
  */
-function releaseCheckRun(string $refuses = '', ?string $keyFile = null, int $heartbeatStatus = 200): array
+function releaseCheckRun(string $refuses = '', ?string $keyFile = null, int $heartbeatStatus = 200, int $listStatus = 200, ?array $list = null): array
 {
-    Http::fake(function (Request $request) use ($refuses, $heartbeatStatus) {
+    $list ??= dataCenterRangeList(['203.0.113.0/24', '198.51.100.0/24'], ['2001:db8:1::/48']);
+
+    Http::fake(function (Request $request) use ($refuses, $heartbeatStatus, $listStatus, $list) {
         if (str_ends_with($request->url(), Heartbeat::PATH)) {
             return $heartbeatStatus === 200
                 ? Http::response(['success' => true])
                 : Http::response(['success' => false, 'error' => ['message' => 'Heartbeat refused']], $heartbeatStatus);
+        }
+
+        if (str_ends_with($request->url(), DataCenterRanges::PATH)) {
+            return $listStatus === 200
+                ? Http::response($list)
+                : Http::response(['success' => false, 'error' => ['message' => 'Data center list refused']], $listStatus);
         }
 
         $items = count(array_values($request->data())[0] ?? []);
@@ -42,7 +53,7 @@ function releaseCheckRun(string $refuses = '', ?string $keyFile = null, int $hea
     return artisanRun('release:check', ['key-file' => $keyFile]);
 }
 
-test('it sends items of all five types and the heartbeat, and exits 0 when the api takes every one', function (): void {
+test('it sends items of all five types and the heartbeat, asks for the data center list, and exits 0 when the api takes every one', function (): void {
     [$exitCode, $output] = releaseCheckRun();
 
     expect($output)->toMatch('/^  errors +\d+ sent, \d+ accepted$/m')
@@ -51,7 +62,8 @@ test('it sends items of all five types and the heartbeat, and exits 0 when the a
         ->toMatch('/^  javascript_errors +\d+ sent, \d+ accepted$/m')
         ->toMatch('/^  page_visits +\d+ sent, \d+ accepted$/m')
         ->toMatch('/^  heartbeat +accepted$/m')
-        ->toContain('The API took every item of every type, and the heartbeat.')
+        ->toMatch('/^  data center list +version 0123456789abcdef, 2 IPv4 and 1 IPv6 ranges$/m')
+        ->toContain('The API took every item of every type and the heartbeat, and served a data center list this commit takes.')
         ->not->toContain('refused')
         ->and($exitCode)->toBe(0);
 
@@ -63,7 +75,7 @@ test('it sends the heartbeat the queued job sends, with the release check key', 
 
     $heartbeat = Heartbeat::forPackage(Endpoints::SDK, Endpoints::PACKAGE);
 
-    Http::assertSentCount(6);
+    Http::assertSentCount(7);
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), Heartbeat::PATH)
         && $request->data() === $heartbeat->body()
         && $request->hasHeader('User-Agent', $heartbeat->userAgent())
@@ -81,6 +93,32 @@ test('it exits 1 and says not to tag when the api does not take the heartbeat', 
     'an api without the endpoint' => [404],
     'an api that refuses the body' => [422],
 ]);
+
+test('it exits 1 and says not to tag when the api has no data center list endpoint', function (): void {
+    [$exitCode, $output] = releaseCheckRun(listStatus: 404);
+
+    expect($exitCode)->toBe(1)
+        ->and($output)->toMatch('/^  data center list +refused: the API answered 404 \(Data center list refused\)$/m')
+        ->toMatch('/^  heartbeat +accepted$/m')
+        ->toContain('Do not tag');
+});
+
+test('it exits 1 and says not to tag when the api serves a data center list this commit refuses', function (): void {
+    [$exitCode, $output] = releaseCheckRun(list: dataCenterRangeList(['198.51.100.0/24', '0.0.0.0/0']));
+
+    expect($exitCode)->toBe(1)
+        ->and($output)->toMatch('/^  data center list +refused by this commit: An ipv4 entry is broader than \/8/m')
+        ->toContain('Do not tag');
+});
+
+test('it asks for the whole data center list with a get, with the release check key', function (): void {
+    releaseCheckRun();
+
+    Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), DataCenterRanges::PATH)
+        && $request->method() === 'GET'
+        && ! $request->hasHeader('If-None-Match')
+        && $request->hasHeader('Authorization', 'Bearer release-check-key-12345'));
+});
 
 test('it exits 1 and says not to tag when the api refuses the items of one type', function (string $path, string $type): void {
     [$exitCode, $output] = releaseCheckRun($path);
