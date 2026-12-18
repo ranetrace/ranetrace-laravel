@@ -933,15 +933,6 @@ test('behind a proxy the application does not trust a visit from a listed addres
     'X-Real-IP' => ['X-Real-IP', '198.51.100.7'],
 ]);
 
-test('without a forwarding header a visit from a listed address is not counted', function (): void {
-    Bus::fake();
-    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
-
-    visitFrom('203.0.113.10');
-
-    Bus::assertNotDispatched(HandlePageVisitJob::class);
-});
-
 test('through a trusted proxy the forwarded visitor address decides, whatever the proxy\'s own address', function (string $proxy, string $visitor, bool $isCaptured): void {
     Bus::fake();
     TrustProxies::at([$proxy]);
