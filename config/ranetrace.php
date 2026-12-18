@@ -100,9 +100,9 @@ return [
         // first download reaches it, the copy is a snapshot that ships with
         // the package. The address is checked inside the application and is
         // not sent. A person browsing through a VPN or a remote desktop hosted
-        // on a listed network is not counted; the networks consumer VPN
-        // services rent and iCloud Private Relay are kept off the list. The
-        // check needs the visitor's real address in `$request->ip()`: a
+        // on a listed network is not counted; the largest networks consumer
+        // VPN services rent and iCloud Private Relay are kept off the list.
+        // The check needs the visitor's real address in `$request->ip()`: a
         // request that carries a forwarding header without coming from a
         // trusted proxy skips it and is counted, with a warning in the
         // internal log, so trust the proxies in front of the application.
