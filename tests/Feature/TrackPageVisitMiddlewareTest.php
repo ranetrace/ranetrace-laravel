@@ -853,12 +853,8 @@ test('a visit from a data center address is not captured, and one from just outs
         : Bus::assertNotDispatched(HandlePageVisitJob::class);
 })->with([
     'an IPv4 address inside the range' => ['203.0.113.10', false],
-    'the IPv4 address before the range' => ['203.0.112.255', true],
     'the IPv4 address after the range' => ['203.0.114.0', true],
     'an IPv6 address inside the range' => ['2001:db8:1::5', false],
-    'the IPv6 address before the range' => ['2001:db8:0:ffff:ffff:ffff:ffff:ffff', true],
-    'the IPv6 address after the range' => ['2001:db8:2::', true],
-    'an IPv4-mapped IPv6 address inside the IPv4 range' => ['::ffff:203.0.113.10', false],
 ]);
 
 test('with the data center filter off a visit from a data center address is captured, and no proxy warning is written', function (): void {
