@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Queue;
 use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
+use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
@@ -22,6 +24,19 @@ test('a run dispatches one data center range refresh on the batch queue', functi
     Bus::assertDispatchedTimes(RefreshDataCenterRangesJob::class, 1);
     Bus::assertDispatched(RefreshDataCenterRangesJob::class, fn (RefreshDataCenterRangesJob $job): bool => $job->queue === 'ranetrace-batches');
 });
+
+test('the refresh follows a queue route that sends the batch job to another connection', function (): void {
+    Bus::fake();
+    useTwoQueueConnections();
+    Queue::route(SendBatchToRanetraceJob::class, 'ranetrace', 'redis');
+
+    $this->artisan('ranetrace:work')->assertSuccessful();
+
+    Bus::assertDispatched(
+        RefreshDataCenterRangesJob::class,
+        fn (RefreshDataCenterRangesJob $job): bool => $job->connection === 'redis' && $job->queue === 'ranetrace',
+    );
+})->skip(withoutQueueRoutes(...), QUEUE_ROUTES_SKIP_REASON);
 
 test('runs within a day of the last refresh dispatch none, and the first run after it dispatches one', function (): void {
     $this->freezeTime();
