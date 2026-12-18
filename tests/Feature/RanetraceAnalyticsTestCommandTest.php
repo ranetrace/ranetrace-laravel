@@ -187,6 +187,33 @@ test('ranetrace:test-analytics says when the bundled data center list is in use'
         ->assertSuccessful();
 });
 
+test('ranetrace:test-analytics says when this machine cannot keep a copy of the data center list', function (): void {
+    $directory = dirname(localDataCenterCopyPath());
+    mkdir($directory, 0755, true);
+    chmod($directory, 0555);
+
+    try {
+        $this->artisan('ranetrace:test-analytics')
+            ->expectsOutputToContain('The bundled snapshot, read from the package (this machine cannot keep a copy), version ')
+            ->assertSuccessful();
+    } finally {
+        chmod($directory, 0755);
+    }
+});
+
+test('ranetrace:test-analytics gives the age of the data center list in the unit that fits it', function (int $seconds, string $age): void {
+    $this->freezeTime();
+    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
+    $this->travel($seconds)->seconds();
+
+    $this->artisan('ranetrace:test-analytics')
+        ->expectsOutputToContain("1 IPv4 and 0 IPv6 ranges, {$age} old")
+        ->assertSuccessful();
+})->with([
+    'two days' => [2 * 86400, '2 days'],
+    'five minutes' => [5 * 60, '5 minutes'],
+]);
+
 test('ranetrace:test-analytics says when data center addresses are not excluded', function (): void {
     Config::set('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', false);
 
