@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Config;
 use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
 
@@ -81,6 +82,15 @@ test('no refresh is dispatched while nothing would read the list', function (str
     'website analytics off' => ['ranetrace.website_analytics.enabled', false],
     'the data center filter off' => ['ranetrace.website_analytics.bot_detection.exclude_data_center_ips', false],
 ]);
+
+test('under a global pause no refresh is dispatched', function (): void {
+    Bus::fake();
+    app(RanetracePauseManager::class)->setGlobalPause(900, '401');
+
+    $this->artisan('ranetrace:work')->assertSuccessful();
+
+    Bus::assertNotDispatched(RefreshDataCenterRangesJob::class);
+});
 
 test('with the master switch off no refresh is dispatched', function (): void {
     Bus::fake();
