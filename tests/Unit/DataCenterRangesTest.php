@@ -482,9 +482,7 @@ test('two machines replacing the copy with different versions at once leave a wh
         'bbbbbbbbbbbbbbbb',
     );
 
-    $packed = DataCenterRanges::pack($small);
-    @mkdir(dirname(localDataCenterCopyPath()), 0755, true);
-    file_put_contents(localDataCenterCopyPath(), DataCenterRanges::fileContents('aaaaaaaaaaaaaaaa', time(), $packed['ipv4'], $packed['ipv6']));
+    writeLocalDataCenterCopy(['203.0.113.0/24'], 'aaaaaaaaaaaaaaaa', time());
 
     // Each child is a machine with its own cache store (the array store is
     // per process) holding its own version, so every check it makes finds
