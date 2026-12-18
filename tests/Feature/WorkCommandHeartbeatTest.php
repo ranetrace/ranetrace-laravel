@@ -8,10 +8,12 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
+use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Php\Http\Heartbeat;
 
@@ -154,6 +156,8 @@ test('on the sync connection a heartbeat the API does not accept leaves the run 
 
 test('a heartbeat that cannot be dispatched leaves the run successful with its batches dispatched', function (): void {
     $dispatchedBatches = 0;
+    // The mocked bus expects only the jobs named below, so the data center refresh is held back.
+    BatchConfig::cacheStore()->forever(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->timestamp);
     Bus::shouldReceive('dispatch')
         ->with(Mockery::type(SendHeartbeatToRanetraceJob::class))
         ->once()
@@ -180,6 +184,8 @@ test('a heartbeat that cannot be dispatched leaves the run successful with its b
 
 test('a heartbeat that could not be dispatched is not tried again within the interval', function (): void {
     $attempts = 0;
+    // The mocked bus expects only the jobs named below, so the data center refresh is held back.
+    BatchConfig::cacheStore()->forever(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->timestamp);
     Bus::shouldReceive('dispatch')
         ->with(Mockery::type(SendHeartbeatToRanetraceJob::class))
         ->andReturnUsing(function () use (&$attempts): never {
