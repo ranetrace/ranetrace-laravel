@@ -514,7 +514,11 @@ test('two machines replacing the copy with different versions at once leave a wh
         'bbbbbbbbbbbbbbbb',
     );
 
-    writeLocalDataCenterCopy(['203.0.113.0/24'], 'aaaaaaaaaaaaaaaa', time());
+    // A copy is replaced only by a list fetched at or after its own, so the
+    // clock stands still: both machines then store a list of the same
+    // second, and each keeps replacing the other's.
+    $this->freezeTime();
+    writeLocalDataCenterCopy(['203.0.113.0/24'], 'aaaaaaaaaaaaaaaa', now()->getTimestamp());
 
     // Each child is a machine with its own cache store (the array store is
     // per process) holding its own version, so every check it makes finds
