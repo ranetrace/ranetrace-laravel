@@ -123,7 +123,7 @@ test('a lookup in ten thousand ranges answers what a check of every range answer
 });
 
 test('the bundled snapshot is a whole list file', function (): void {
-    $snapshot = inspectListFile((string) file_get_contents(dirname(__DIR__, 2).'/resources/data-center-ranges.bin'));
+    $snapshot = inspectListFile((string) file_get_contents(DataCenterRanges::bundledPath()));
 
     expect($snapshot['whole'])->toBeTrue()
         ->and($snapshot['version'])->toMatch('/^[a-f0-9]{8,64}$/');
