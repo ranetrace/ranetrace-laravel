@@ -84,11 +84,12 @@ test('overlapping and adjacent ranges are merged into one, in any order', functi
 });
 
 test('ranges with a gap between them stay apart', function (): void {
-    DataCenterRanges::store(dataCenterRangeList(['10.0.0.0/24', '10.0.2.0/24']));
+    DataCenterRanges::store(dataCenterRangeList(['10.0.0.0/24', '10.0.1.128/25']));
 
     expect(DataCenterRanges::describe()['ipv4_ranges'])->toBe(2)
         ->and(DataCenterRanges::contains('10.0.1.0'))->toBeFalse()
-        ->and(DataCenterRanges::contains('10.0.2.0'))->toBeTrue();
+        ->and(DataCenterRanges::contains('10.0.1.127'))->toBeFalse()
+        ->and(DataCenterRanges::contains('10.0.1.128'))->toBeTrue();
 });
 
 test('host bits in a range are ignored', function (): void {
