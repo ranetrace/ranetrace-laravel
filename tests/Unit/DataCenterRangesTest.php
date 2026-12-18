@@ -5,13 +5,6 @@ declare(strict_types=1);
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\BatchConfig;
 
-/**
- * The address of the Tencent Cloud range the 2026 headless browser wave came
- * from, which the bundled snapshot has to list whatever list it is
- * regenerated from.
- */
-const TENCENT_CLOUD_ADDRESS = '43.172.0.1';
-
 function storeTestRanges(): void
 {
     expect(DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24'], ['2001:db8:1::/48'])))->toBeTrue();

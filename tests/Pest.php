@@ -33,6 +33,13 @@ const QUEUE_ROUTES_SKIP_REASON = 'Queue routes arrived in Laravel 13, so on Lara
 const QUEUE_FORWARDS_SKIP_REASON = 'This Laravel version has no queue forwards.';
 
 /**
+ * The address of the Tencent Cloud range the 2026 headless browser wave came
+ * from, which the bundled snapshot has to list whatever list it is
+ * regenerated from.
+ */
+const TENCENT_CLOUD_ADDRESS = '43.172.0.1';
+
+/**
  * A version 4 UUID in its lowercase canonical form, and nothing else.
  */
 const UUID_V4_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D';
