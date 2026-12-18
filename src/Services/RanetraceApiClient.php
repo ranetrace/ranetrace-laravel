@@ -175,7 +175,8 @@ class RanetraceApiClient
             return $this->formatErrorResponse('API key not configured');
         }
 
-        return $this->get(
+        return $this->request(
+            'GET',
             DataCenterRanges::PATH,
             EndpointTable::userAgent(Endpoints::SDK, DataCenterRanges::USER_AGENT_FEATURE),
             DataCenterRanges::TIMEOUT_SECONDS,
@@ -257,41 +258,26 @@ class RanetraceApiClient
     }
 
     /**
-     * POST one request with the five headers the contract names. A request that
-     * gets no answer comes back as status 0 rather than throwing.
+     * POST one request with the five headers the contract names.
      *
      * @param  array<string, mixed>  $body
      * @return ApiResult
      */
     private function post(string $path, string $userAgent, int $timeout, array $body): array
     {
-        try {
-            $response = Http::withToken($this->apiKey)
-                ->withHeaders([
-                    'User-Agent' => $userAgent,
-                    'Content-Type' => 'application/json',
-                    'Accept' => 'application/json',
-                    'Ranetrace-API-Version' => '1.0',
-                ])
-                ->connectTimeout(self::CONNECT_TIMEOUT)
-                ->timeout($timeout)
-                ->post($this->apiUrl.$path, $body);
-
-            return $this->formatResponse($response);
-        } catch (Throwable $e) {
-            return $this->formatErrorResponse($this->unreachableCause($e->getMessage()));
-        }
+        return $this->request('POST', $path, $userAgent, $timeout, ['Content-Type' => 'application/json'], ['json' => $body]);
     }
 
     /**
-     * GET one request with the headers `post()` sends apart from the content
+     * Send one request with the contract's headers apart from the content
      * type, plus `$headers`. A request that gets no answer comes back as
      * status 0 rather than throwing.
      *
      * @param  array<string, string>  $headers
+     * @param  array<string, mixed>  $options  Guzzle's request options, such as the `json` body.
      * @return ApiResult
      */
-    private function get(string $path, string $userAgent, int $timeout, array $headers = []): array
+    private function request(string $method, string $path, string $userAgent, int $timeout, array $headers = [], array $options = []): array
     {
         try {
             $response = Http::withToken($this->apiKey)
@@ -303,7 +289,7 @@ class RanetraceApiClient
                 ])
                 ->connectTimeout(self::CONNECT_TIMEOUT)
                 ->timeout($timeout)
-                ->get($this->apiUrl.$path);
+                ->send($method, $this->apiUrl.$path, $options);
 
             return $this->formatResponse($response);
         } catch (Throwable $e) {
