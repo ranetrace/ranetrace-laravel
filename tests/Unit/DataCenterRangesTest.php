@@ -401,10 +401,14 @@ test('a list of more than 200,000 ranges is refused', function (): void {
         ->and(internalLogText())->toContain('The list holds 200001 ranges, more than the 200000 allowed.');
 });
 
-test('the broadest allowed prefixes are taken', function (): void {
-    expect(DataCenterRanges::store(dataCenterRangeList(['198.0.0.0/8'], ['2000::/16'])))->toBeTrue()
+test('the broadest and the narrowest allowed prefixes are taken', function (): void {
+    expect(DataCenterRanges::store(dataCenterRangeList(['198.0.0.0/8', '203.0.113.7/32'], ['2000::/16', '2001:db8::1/128'])))->toBeTrue()
         ->and(DataCenterRanges::contains('198.255.255.255'))->toBeTrue()
-        ->and(DataCenterRanges::contains('2000:ffff::1'))->toBeTrue();
+        ->and(DataCenterRanges::contains('2000:ffff::1'))->toBeTrue()
+        ->and(DataCenterRanges::contains('203.0.113.7'))->toBeTrue()
+        ->and(DataCenterRanges::contains('203.0.113.8'))->toBeFalse()
+        ->and(DataCenterRanges::contains('2001:db8::1'))->toBeTrue()
+        ->and(DataCenterRanges::contains('2001:db8::2'))->toBeFalse();
 });
 
 test('a list without IPv6 ranges is taken and matches no IPv6 address', function (): void {
