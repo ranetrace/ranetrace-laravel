@@ -291,6 +291,19 @@ test('a machine that cannot write its copy answers from the bundled snapshot, th
     }
 });
 
+test('a copy this machine cannot touch but can replace is taken over', function (): void {
+    storeTestRanges();
+    $path = localDataCenterCopyPath();
+    mkdir(dirname($path), 0755, true);
+    symlink(dirname($path).'/no-such-directory/copy.bin', $path);
+
+    expect(DataCenterRanges::contains('203.0.113.10'))->toBeTrue()
+        ->and(is_link($path))->toBeFalse()
+        ->and(DataCenterRanges::describe()['source'])->toBe(DataCenterRanges::SOURCE_DOWNLOADED)
+        ->and(glob($path.'.*.tmp'))->toBe([])
+        ->and(internalLogText())->not->toContain('cannot be kept on this machine');
+});
+
 test('a machine that cannot write its copy, with a cache store that cannot hold the warning claim, answers and writes no warning', function (): void {
     $directory = dirname(localDataCenterCopyPath());
     mkdir($directory, 0755, true);

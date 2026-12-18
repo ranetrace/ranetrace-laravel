@@ -380,7 +380,7 @@ final class DataCenterRanges
             return true;
         }
 
-        if (! self::markChecked($path)) {
+        if (! self::markChecked($path) && ! self::takeOver($path)) {
             self::warnUnwritable($path);
 
             return false;
@@ -459,6 +459,31 @@ final class DataCenterRanges
         }
 
         return @touch($path);
+    }
+
+    /**
+     * Make the copy this process's own when it cannot be touched but its
+     * directory can be written: a file another user of this machine created.
+     * Renaming a new file over it needs the directory only. The new file
+     * starts empty, like one just created, and `sync()` fills it: what is at
+     * the path is never read, since it may be a link to a file that is not a
+     * list.
+     */
+    private static function takeOver(string $path): bool
+    {
+        if (! is_writable(dirname($path))) {
+            return false;
+        }
+
+        $temporary = $path.'.'.bin2hex(random_bytes(6)).'.tmp';
+
+        if (@touch($temporary) && @rename($temporary, $path)) {
+            return true;
+        }
+
+        @unlink($temporary);
+
+        return false;
     }
 
     /**
