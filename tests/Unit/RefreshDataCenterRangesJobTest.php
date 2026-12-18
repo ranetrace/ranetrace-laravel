@@ -233,6 +233,26 @@ test('a cache store that cannot be used makes the job log and return, not throw'
         ->toContain('The data center range refresh claim could not be shortened');
 });
 
+test('a client that throws makes the job log and return, not throw, and ask again within the hour', function (): void {
+    $this->freezeTime();
+    storeListAndClaim();
+    $this->mock(RanetraceApiClient::class)
+        ->shouldReceive('fetchDataCenterRanges')
+        ->andThrow(new RuntimeException('client exploded'));
+
+    expectNoThrow(handleDataCenterRangesJob(...));
+
+    expect(internalLogText())->toContain('Data center range refresh failed {"exception":"client exploded"}');
+
+    $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS - 1)->seconds();
+
+    expect(refreshClaimIsHeld())->toBeTrue();
+
+    $this->travel(1)->seconds();
+
+    expect(refreshClaimIsHeld())->toBeFalse();
+});
+
 test('a job the queue worker ends from outside asks again within the hour', function (): void {
     $this->freezeTime();
     storeListAndClaim();
