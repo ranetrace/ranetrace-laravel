@@ -91,6 +91,12 @@ class TrackPageVisit
     private const string UNTRUSTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:untrusted_proxy_warned';
 
     /**
+     * Held for an hour after the warning about a listed address that may be a
+     * proxy.
+     */
+    private const string LISTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:listed_proxy_warned';
+
+    /**
      * Per-worker cache of the CrawlerDetect instance: the library's internal
      * data structures are non-trivial to construct, and the middleware runs on
      * every request. One instance per worker is plenty.
@@ -459,16 +465,37 @@ class TrackPageVisit
      * in front of a trusted load balancer. Such a proxy runs on a listed
      * network, so judging the visit by it alone would drop every visit of
      * the application. A visit is left out only when all of them are listed,
-     * which still catches a bot in a data center behind such a proxy. The
-     * cost is the one `seemsBehindUntrustedProxy()` names: a bot that puts an
-     * address of its own in the forwarding header passes.
+     * which still catches a bot in a data center behind such a proxy.
+     *
+     * A request whose nearest address is listed while another is not is
+     * counted, with a warning: it is that proxy with a visitor behind it, or
+     * a bot in a data center that put an address of its own in the forwarding
+     * header, and the two look the same. Letting that bot pass is the cost,
+     * the one `seemsBehindUntrustedProxy()` names.
      */
     private function comesFromDataCenter(Request $request): bool
     {
         $addresses = $request->ips();
 
-        return $addresses !== []
-            && array_all($addresses, static fn (?string $address): bool => DataCenterRanges::contains($address));
+        if (! DataCenterRanges::contains(array_shift($addresses))) {
+            return false;
+        }
+
+        if (array_all($addresses, static fn (?string $address): bool => DataCenterRanges::contains($address))) {
+            return true;
+        }
+
+        $this->warnAboutListedProxy();
+
+        return false;
+    }
+
+    private function warnAboutListedProxy(): void
+    {
+        HourlyWarning::write(
+            self::LISTED_PROXY_WARNING_CLAIM_KEY,
+            'A trusted proxy forwarded more than one address the application does not trust, and the nearest is in a data center while another is not, so the visit was counted. If the nearest is a proxy in front of the application, add it to the trusted proxies: until then every visitor behind it is seen under its address. A bot that adds an address of its own to the forwarding header looks the same',
+        );
     }
 
     private function warnAboutUntrustedProxy(): void

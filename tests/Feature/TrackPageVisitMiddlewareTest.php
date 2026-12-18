@@ -933,7 +933,7 @@ test('through a trusted proxy the forwarded visitor address decides, whatever th
     'a visitor who is not listed behind a listed proxy' => ['203.0.113.1', '198.51.100.7', true],
 ]);
 
-test('through a trusted proxy that forwards a second address the application does not trust, a visit is left out only when both are listed', function (string $forwarded, bool $isCaptured): void {
+test('through a trusted proxy that forwards a second address the application does not trust, a visit is left out only when both are listed', function (string $forwarded, bool $isCaptured, bool $isWarned): void {
     Bus::fake();
     TrustProxies::at(['10.0.0.1']);
     DataCenterRanges::store(dataCenterRangeList(['192.0.2.0/24', '203.0.113.0/24']));
@@ -943,11 +943,33 @@ test('through a trusted proxy that forwards a second address the application doe
     $isCaptured
         ? Bus::assertDispatched(HandlePageVisitJob::class)
         : Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    expect(mb_substr_count(internalLogText(), 'the nearest is in a data center while another is not'))->toBe($isWarned ? 1 : 0);
 })->with([
-    'a visitor who is not listed, then a listed load balancer' => ['198.51.100.7, 203.0.113.1', true],
-    'a listed visitor, then a listed load balancer' => ['192.0.2.9, 203.0.113.1', false],
-    'a listed visitor, then a proxy that is not listed' => ['192.0.2.9, 198.51.100.1', true],
+    'a visitor who is not listed, then a listed load balancer' => ['198.51.100.7, 203.0.113.1', true, true],
+    'a listed visitor, then a listed load balancer' => ['192.0.2.9, 203.0.113.1', false, false],
+    'a listed visitor, then a proxy that is not listed' => ['192.0.2.9, 198.51.100.1', true, false],
 ]);
+
+test('the warning about a listed address that may be a proxy is written at most once an hour', function (): void {
+    $this->freezeTime();
+    Bus::fake();
+    TrustProxies::at(['10.0.0.1']);
+    DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
+    $warnings = static fn (): int => mb_substr_count(internalLogText(), 'the nearest is in a data center while another is not');
+
+    foreach (['198.51.100.7', '198.51.100.8'] as $visitor) {
+        visitFrom('10.0.0.1', ['X-Forwarded-For' => "{$visitor}, 203.0.113.1"]);
+    }
+
+    expect($warnings())->toBe(1);
+
+    $this->travel(3600)->seconds();
+
+    visitFrom('10.0.0.1', ['X-Forwarded-For' => '198.51.100.9, 203.0.113.1']);
+
+    expect($warnings())->toBe(2);
+});
 
 test('the untrusted proxy warning is written at most once an hour', function (): void {
     $this->freezeTime();
