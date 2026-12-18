@@ -25,18 +25,20 @@ use Throwable;
  * search that reads about fifteen records with `fseek()` and `fread()`. The
  * snapshot bundled with the package is a file in the same format.
  *
- * The package's cache store carries the list between machines: the worker
- * that downloads it stores it there, base64-encoded because some stores (the
+ * The package's cache store carries the list between machines: the worker that
+ * downloads it stores it there, base64-encoded because some stores (the
  * database store on MySQL) do not keep raw bytes in a text column intact, with
  * its version under a second, small key. A machine whose file is more than
  * SYNC_SECONDS old reads only that version, and reads the list itself only
- * when the version is not the one its file holds. So a page view does not read
- * the cache at all, and once per SYNC_SECONDS a few bytes are read.
+ * when the version is not the one its file holds. So once per SYNC_SECONDS one
+ * page view reads a few bytes from the cache, and every other page view reads
+ * none.
  *
  * Reading never throws and answers "not listed" when in doubt: a visit lost to
  * a broken list is worse than a bot counted. Binary strings are measured and
- * cut with the `8bit` encoding and compared with `strcmp()`, because a UTF-8
- * aware function would count a byte above 0x7F as part of a character.
+ * cut with `mb_strlen()` and `mb_substr()` in the `8bit` encoding rather than
+ * `strlen()` and `substr()`, which the repository's Pint `mb_str_functions`
+ * rule would rewrite to count characters, and compared with `strcmp()`.
  *
  * @phpstan-type StoredList array{version: string, fetched_at: int, ipv4: string, ipv6: string}
  * @phpstan-type FileHeader array{version: string, fetched_at: int, ipv4_ranges: int, ipv6_ranges: int}
