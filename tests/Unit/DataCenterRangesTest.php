@@ -71,6 +71,8 @@ test('the first and last address of a range are inside it and the addresses next
     'the IPv6 address after the range' => ['2001:db8:2::', false],
     'an IPv4-mapped IPv6 address inside the IPv4 range' => ['::ffff:203.0.113.10', true],
     'an IPv4-mapped IPv6 address outside it' => ['::ffff:203.0.114.10', false],
+    'the lowest IPv4 address, below every range' => ['0.0.0.0', false],
+    'the lowest IPv6 address, below every range' => ['::', false],
 ]);
 
 test('overlapping and adjacent ranges are merged into one, in any order', function (): void {
