@@ -315,6 +315,25 @@ test('a machine that cannot write its copy, with a cache store that cannot hold 
     }
 });
 
+test('a copy that cannot be replaced is still searched, leaves no temporary file and is logged', function (): void {
+    storeTestRanges();
+    DataCenterRanges::contains('203.0.113.10');
+    DataCenterRanges::store(dataCenterRangeList(['198.51.100.0/24'], [], 'fedcba9876543210'));
+    $directory = dirname(localDataCenterCopyPath());
+    chmod($directory, 0555);
+
+    try {
+        expireLocalDataCenterCopy();
+
+        expect(DataCenterRanges::contains('203.0.113.10'))->toBeTrue()
+            ->and(DataCenterRanges::contains('198.51.100.10'))->toBeFalse()
+            ->and(glob(localDataCenterCopyPath().'.*.tmp'))->toBe([])
+            ->and(internalLogText())->toContain('This machine\'s copy of the data center range list could not be replaced');
+    } finally {
+        chmod($directory, 0755);
+    }
+});
+
 test('a cache store that cannot be read leaves the bundled snapshot in use and throws nothing', function (): void {
     useBatchCacheStoreThatThrows();
 
