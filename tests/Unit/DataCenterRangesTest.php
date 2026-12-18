@@ -473,7 +473,8 @@ test('renewing a downloaded list keeps it in the cache store for another 30 days
 
     $this->travel(29)->days();
 
-    expect(DataCenterRanges::renew())->toBeTrue();
+    expect(DataCenterRanges::renew())->toBeTrue()
+        ->and(BatchConfig::cacheStore()->get(DataCenterRanges::CACHE_KEY)['fetched_at'])->toBe(now()->getTimestamp());
 
     $this->travel(29)->days();
 
