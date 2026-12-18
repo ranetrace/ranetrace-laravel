@@ -142,8 +142,10 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['CrawlerDetect library', 'Detects 40+ known bots and crawlers'],
                 ['Extra bot list', 'GoogleBot, ChatGPT, ClaudeBot, Puppeteer, etc.'],
                 ['Header validation', 'Requires Accept-Language, validates Accept header'],
-                ['Data center addresses', 'Drops visits from the cloud data center networks on Ranetrace\'s list'],
                 ['Human probability', 'Requests scored as "bot" are excluded'],
+                ...(config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)
+                    ? [['Data center addresses', 'Drops visits from the cloud data center networks on Ranetrace\'s list']]
+                    : []),
             ]
         );
 

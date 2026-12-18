@@ -193,5 +193,14 @@ test('ranetrace:test-analytics says when data center addresses are not excluded'
     $this->artisan('ranetrace:test-analytics')
         ->expectsOutputToContain('Exclude data center addresses')
         ->doesntExpectOutputToContain('Data center list')
+        ->doesntExpectOutputToContain('Drops visits from the cloud data center networks')
         ->assertSuccessful();
+});
+
+test('ranetrace:test-analytics lists the data center filter last among the bot filters while it is on', function (): void {
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain("Drops visits from the cloud data center networks on Ranetrace's list")
+        ->and(mb_strpos($output, 'Drops visits from'))->toBeGreaterThan(mb_strpos($output, 'Requests scored as "bot" are excluded'));
 });
