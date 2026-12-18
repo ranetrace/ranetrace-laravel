@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\BatchConfig;
-use Ranetrace\Laravel\Support\InternalLogger;
 
 /**
  * The address of the Tencent Cloud range the 2026 headless browser wave came
@@ -61,13 +60,6 @@ function inspectListFile(string $contents): array
         'version' => $header['version'],
         'whole' => $header['magic'] === "RNTRDCR\x01" && mb_strlen($contents, '8bit') === 88 + $header['ipv4'] * 8 + $header['ipv6'] * 32,
     ];
-}
-
-function internalLogText(): string
-{
-    $file = InternalLogger::todaysFile();
-
-    return is_file($file) ? (string) file_get_contents($file) : '';
 }
 
 test('the first and last address of a range are inside it and the addresses next to it are not', function (string $address, bool $isInside): void {

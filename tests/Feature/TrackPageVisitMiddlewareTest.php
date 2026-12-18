@@ -11,7 +11,6 @@ use Illuminate\Support\Str;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
-use Ranetrace\Laravel\Support\InternalLogger;
 
 test('it tracks page visits for normal requests', function (): void {
     Bus::fake();
@@ -989,10 +988,7 @@ test('the untrusted proxy warning is written at most once an hour', function ():
     $this->freezeTime();
     Bus::fake();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
-    $warnings = static fn (): int => mb_substr_count(
-        is_file(InternalLogger::todaysFile()) ? (string) file_get_contents(InternalLogger::todaysFile()) : '',
-        'appears to sit behind a proxy it does not trust',
-    );
+    $warnings = static fn (): int => mb_substr_count(internalLogText(), 'appears to sit behind a proxy it does not trust');
 
     foreach (['203.0.113.10', '203.0.113.11'] as $address) {
         $this->withServerVariables(['REMOTE_ADDR' => $address])

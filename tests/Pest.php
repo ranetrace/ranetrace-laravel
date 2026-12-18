@@ -23,6 +23,7 @@ use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\RanetraceServiceProvider;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
+use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Tests\TestCase;
 
 uses(TestCase::class)->in('Browser', 'Contract', 'Feature', 'Unit');
@@ -503,6 +504,17 @@ function onlyBufferedItem(string $type): array
     expect($items)->toHaveCount(1);
 
     return $items[0]['data'];
+}
+
+/**
+ * What the package wrote to today's internal log file, or nothing when it
+ * wrote no line yet.
+ */
+function internalLogText(): string
+{
+    $file = InternalLogger::todaysFile();
+
+    return is_file($file) ? (string) file_get_contents($file) : '';
 }
 
 /**

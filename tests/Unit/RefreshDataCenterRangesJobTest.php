@@ -14,7 +14,6 @@ use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
-use Ranetrace\Laravel\Support\InternalLogger;
 
 beforeEach(function (): void {
     Config::set('ranetrace.key', 'test-api-key');
@@ -117,7 +116,7 @@ test('an answer that the list is current with no downloaded list left asks again
 
     handleDataCenterRangesJob();
 
-    expect((string) file_get_contents(InternalLogger::todaysFile()))->toContain('there is no downloaded list to keep');
+    expect(internalLogText())->toContain('there is no downloaded list to keep');
 
     $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS)->seconds();
 
@@ -139,7 +138,7 @@ test('a list the cache store refuses to hold without throwing is logged and aske
 
     handleDataCenterRangesJob();
 
-    $log = is_file(InternalLogger::todaysFile()) ? (string) file_get_contents(InternalLogger::todaysFile()) : '';
+    $log = internalLogText();
 
     expect(DataCenterRanges::downloadedVersion())->toBeNull()
         ->and($log)->toContain('The data center range list could not be written to the cache store {"reason":');
@@ -174,7 +173,7 @@ test('an answer that the list is current whose renewal cannot be written logs th
 
     handleDataCenterRangesJob();
 
-    $log = (string) file_get_contents(InternalLogger::todaysFile());
+    $log = internalLogText();
 
     expect($log)->toContain('The data center range list could not be written to the cache store {"exception":"cache backend unavailable"}')
         ->and($log)->not->toContain('there is no downloaded list to keep');
@@ -197,7 +196,7 @@ test('an answer without a usable list keeps the current list, asks again within 
         ->and(DataCenterRanges::downloadedVersion())->toBe('0123456789abcdef')
         ->and(DataCenterRanges::contains('203.0.113.10'))->toBeTrue()
         ->and($pauseManager->getGlobalPause())->toBeNull()
-        ->and((string) file_get_contents(InternalLogger::todaysFile()))->toContain($logged);
+        ->and(internalLogText())->toContain($logged);
 
     foreach (RanetraceBatchBuffer::TYPES as $type) {
         expect($pauseManager->getFeaturePause($type))->toBeNull();
@@ -229,7 +228,7 @@ test('a cache store that cannot be used makes the job log and return, not throw'
 
     expectNoThrow(handleDataCenterRangesJob(...));
 
-    expect((string) file_get_contents(InternalLogger::todaysFile()))
+    expect(internalLogText())
         ->toContain('The data center range list could not be written to the cache store')
         ->toContain('The data center range refresh claim could not be shortened');
 });

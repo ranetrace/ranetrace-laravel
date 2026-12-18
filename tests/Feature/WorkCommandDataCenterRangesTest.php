@@ -10,7 +10,6 @@ use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
-use Ranetrace\Laravel\Support\InternalLogger;
 
 test('a run dispatches one data center range refresh on the batch queue', function (): void {
     Bus::fake();
@@ -114,7 +113,7 @@ test('a refresh that cannot be dispatched leaves the run successful and logs why
         ->doesntExpectOutput('Dispatched data center range refresh job.')
         ->assertSuccessful();
 
-    expect((string) file_get_contents(InternalLogger::todaysFile()))
+    expect(internalLogText())
         ->toContain('Data center range refresh job could not be dispatched {"exception":"queue backend unavailable"}');
 });
 
