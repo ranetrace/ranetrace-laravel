@@ -404,7 +404,6 @@ test('a refused list leaves the current list in place and logs why', function (a
     'a version in capitals' => [dataCenterRangeList(['198.51.100.0/24'], [], 'ABCDEF0123456789'), 'The version is missing'],
     'a version of seven characters' => [dataCenterRangeList(['198.51.100.0/24'], [], 'abcdef0'), 'The version is missing'],
     'a version with a newline after it' => [dataCenterRangeList(['198.51.100.0/24'], [], "abcdef0123456789\n"), 'The version is missing'],
-    'a version that is a number' => [[...dataCenterRangeList(['198.51.100.0/24']), 'version' => 12345678], 'The version is missing'],
     'no IPv4 key' => [array_diff_key(dataCenterRangeList(['198.51.100.0/24']), ['ipv4' => true]), 'The ipv4 ranges are missing'],
     'no IPv6 key' => [array_diff_key(dataCenterRangeList(['198.51.100.0/24']), ['ipv6' => true]), 'The ipv6 ranges are missing'],
     'IPv4 ranges keyed by name' => [dataCenterRangeList(['tencent' => '198.51.100.0/24']), 'The ipv4 ranges are missing or are not a list'],

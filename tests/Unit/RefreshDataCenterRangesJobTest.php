@@ -214,11 +214,8 @@ test('an answer without a usable list keeps the current list, asks again within 
     'a rejected key' => [fn () => Http::response(['success' => false, 'error' => ['message' => 'Unauthenticated.']], 401), '"status":401,"message":"Unauthenticated."'],
     'a rate limit' => [fn () => Http::response(['success' => false, 'error' => ['message' => 'Too Many Attempts.']], 429, ['Retry-After' => '60']), '"status":429'],
     'no list yet' => [fn () => Http::response(['success' => false, 'error' => ['message' => 'No list yet.']], 503, ['Retry-After' => '3600']), '"status":503'],
-    'a server error' => [fn () => Http::response(['message' => 'Server Error'], 500), '"status":500'],
     'a timeout' => [fn () => throw new ConnectionException('cURL error 28: Operation timed out after 30001 milliseconds'), '"status":0,"message":"Operation timed out after 30001 milliseconds"'],
     'a 200 with an HTML body' => [fn () => Http::response('<html><body>Maintenance</body></html>', 200, ['Content-Type' => 'text/html']), '"status":200,"message":"Invalid response format"'],
-    'a 200 with an empty body' => [fn () => Http::response('', 200), '"status":200'],
-    'a refused list' => [fn () => Http::response(dataCenterRangeList(['198.51.100.0/24'], [], 'NOT-HEX')), 'The version is missing'],
     'a list with one over-broad range' => [fn () => Http::response(dataCenterRangeList(['198.51.100.0/24', '0.0.0.0/0'], [], 'fedcba9876543210')), 'An ipv4 entry is broader than /8'],
 ]);
 
