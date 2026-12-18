@@ -495,26 +495,28 @@ test('two machines replacing the copy with different versions at once leave a wh
         $pid = pcntl_fork();
 
         if ($pid === 0) {
-            DataCenterRanges::store($payload);
+            // Killed rather than left to return, so neither a throw nor the
+            // end of the loop hands the forked process back to Pest.
+            try {
+                DataCenterRanges::store($payload);
 
-            for ($round = 0; $round < 300; $round++) {
-                expireLocalDataCenterCopy();
-                DataCenterRanges::contains('203.0.113.10');
+                for ($round = 0; $round < 300; $round++) {
+                    expireLocalDataCenterCopy();
+                    DataCenterRanges::contains('203.0.113.10');
+                }
+            } finally {
+                posix_kill(getmypid(), SIGKILL);
             }
-
-            posix_kill(getmypid(), SIGKILL);
         }
 
         $children[] = $pid;
     }
 
-    $reads = 0;
     $torn = 0;
     $versions = [];
 
     while ($children !== []) {
         $file = inspectListFile((string) file_get_contents(localDataCenterCopyPath()));
-        $reads++;
         $torn += $file['whole'] ? 0 : 1;
         $versions[$file['version']] = true;
 
@@ -526,7 +528,7 @@ test('two machines replacing the copy with different versions at once leave a wh
     }
 
     expect($torn)->toBe(0)
-        ->and($reads)->toBeGreaterThan(0)
+        ->and($versions)->toHaveKey('bbbbbbbbbbbbbbbb')
         ->and(inspectListFile((string) file_get_contents(localDataCenterCopyPath()))['whole'])->toBeTrue()
         ->and(glob(localDataCenterCopyPath().'.*.tmp'))->toBe([]);
 })->skip(! function_exists('pcntl_fork'), 'Needs pcntl to run two processes at once.');
