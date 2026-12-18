@@ -460,12 +460,13 @@ final class DataCenterRanges
                 return null;
             }
 
-            $isIpv4 = mb_strlen($address, '8bit') === 4;
-            $recordBytes = $isIpv4 ? self::IPV4_RECORD_BYTES : self::IPV6_RECORD_BYTES;
-            $addressBytes = intdiv($recordBytes, 2);
-            $offset = self::HEADER_BYTES + ($isIpv4 ? 0 : $header['ipv4_ranges'] * self::IPV4_RECORD_BYTES);
+            $addressBytes = mb_strlen($address, '8bit');
+            $recordBytes = 2 * $addressBytes;
+            [$offset, $count] = $addressBytes === 4
+                ? [self::HEADER_BYTES, $header['ipv4_ranges']]
+                : [self::HEADER_BYTES + $header['ipv4_ranges'] * self::IPV4_RECORD_BYTES, $header['ipv6_ranges']];
             $low = 0;
-            $high = ($isIpv4 ? $header['ipv4_ranges'] : $header['ipv6_ranges']) - 1;
+            $high = $count - 1;
             $candidate = -1;
 
             while ($low <= $high) {
