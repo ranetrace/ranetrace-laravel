@@ -115,7 +115,7 @@ class RefreshDataCenterRangesJob implements ShouldQueue
                 return false;
             }
 
-            InternalLogger::debug('Data center range list stored', ['version' => DataCenterRanges::downloadedVersion()]);
+            InternalLogger::debug('Data center range list stored', ['version' => $result['data']['version']]);
 
             return true;
         }
