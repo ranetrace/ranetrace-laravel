@@ -103,8 +103,8 @@ final class DataCenterRanges
     public const string SOURCE_BUNDLED_COPY = 'bundled_copy';
 
     /**
-     * `describe()`: the bundled snapshot is read from the package, because no
-     * copy can be kept on this machine.
+     * `describe()`: the bundled snapshot is read from the package, because
+     * this machine has no usable copy.
      */
     public const string SOURCE_BUNDLED = 'bundled';
 
@@ -251,39 +251,57 @@ final class DataCenterRanges
     }
 
     /**
-     * The list this machine searches, for diagnostics, after the same check
-     * for a newer version a lookup makes.
+     * For diagnostics: the list in this machine's copy as it is now, or the
+     * bundled snapshot when there is no usable copy, and the downloaded list
+     * in the cache store.
      *
-     * @return array{source: self::SOURCE_*, version: string|null, ipv4_ranges: int, ipv6_ranges: int, age_seconds: int|null}
+     * It reads and writes nothing. The diagnostic command runs as whoever
+     * types it, and a copy that user created or replaced is a file the web
+     * server's user may not be able to write. So the copy is not checked for
+     * a newer version here, and `downloaded` can name a version the next
+     * lookup has yet to copy.
+     *
+     * `age_seconds` counts from when the list was downloaded, or for the
+     * bundled snapshot from when it was made. The API confirming that a list
+     * is still current moves `confirmed_seconds_ago` only.
+     *
+     * @return array{source: self::SOURCE_*, version: string|null, ipv4_ranges: int, ipv6_ranges: int, age_seconds: int|null, downloaded: array{version: string, confirmed_seconds_ago: int}|null}
      */
     public static function describe(): array
     {
+        $downloaded = null;
+
         try {
+            $now = now()->getTimestamp();
+            $stored = self::readStored();
+
+            if ($stored !== null) {
+                $downloaded = ['version' => $stored['version'], 'confirmed_seconds_ago' => max(0, $now - $stored['fetched_at'])];
+            }
+
             $bundled = self::readHeaderOf(self::bundledPath());
+            $copy = self::readHeaderOf(self::localPath());
+            $header = $copy ?? $bundled;
 
-            foreach (self::filesToSearch() as $path) {
-                $isBundledFile = $path === self::bundledPath();
-                $header = $isBundledFile ? $bundled : self::readHeaderOf($path);
-
-                if ($header !== null) {
-                    return [
-                        'source' => match (true) {
-                            $isBundledFile => self::SOURCE_BUNDLED,
-                            $header['version'] === ($bundled['version'] ?? null) => self::SOURCE_BUNDLED_COPY,
-                            default => self::SOURCE_DOWNLOADED,
-                        },
-                        'version' => $header['version'],
-                        'ipv4_ranges' => $header['ipv4_ranges'],
-                        'ipv6_ranges' => $header['ipv6_ranges'],
-                        'age_seconds' => max(0, now()->getTimestamp() - $header['fetched_at']),
-                    ];
-                }
+            if ($header !== null) {
+                return [
+                    'source' => match (true) {
+                        $copy === null => self::SOURCE_BUNDLED,
+                        $copy['version'] === ($bundled['version'] ?? null) => self::SOURCE_BUNDLED_COPY,
+                        default => self::SOURCE_DOWNLOADED,
+                    },
+                    'version' => $header['version'],
+                    'ipv4_ranges' => $header['ipv4_ranges'],
+                    'ipv6_ranges' => $header['ipv6_ranges'],
+                    'age_seconds' => max(0, $now - $header['fetched_at']),
+                    'downloaded' => $downloaded,
+                ];
             }
         } catch (Throwable $e) {
             InternalLogger::warning('The data center range list could not be described', ['exception' => $e->getMessage()]);
         }
 
-        return ['source' => self::SOURCE_NONE, 'version' => null, 'ipv4_ranges' => 0, 'ipv6_ranges' => 0, 'age_seconds' => null];
+        return ['source' => self::SOURCE_NONE, 'version' => null, 'ipv4_ranges' => 0, 'ipv6_ranges' => 0, 'age_seconds' => null, 'downloaded' => $downloaded];
     }
 
     /**

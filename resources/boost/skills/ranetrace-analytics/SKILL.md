@@ -95,7 +95,7 @@ Switch it off with:
 RANETRACE_WEBSITE_ANALYTICS_EXCLUDE_DATA_CENTER_IPS=false
 ```
 
-`php artisan ranetrace:test-analytics` shows whether it is on and which list is in use: downloaded or bundled, its version, how many ranges it holds and how old it is.
+`php artisan ranetrace:test-analytics` shows whether it is on and which list the machine it runs on holds: downloaded or bundled, its version, how many ranges it holds and when it was downloaded or made. A second row names the version the worker last downloaded and when the API last confirmed it. The command only reads: a machine makes and updates its copy on a page visit, so on a machine that serves none it names the bundled snapshot.
 
 ## Visitor country
 

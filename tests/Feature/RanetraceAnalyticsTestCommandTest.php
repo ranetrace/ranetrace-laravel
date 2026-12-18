@@ -170,44 +170,46 @@ test('ranetrace:test-analytics is a no-op when analytics is disabled', function 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
-test('ranetrace:test-analytics names the downloaded data center list in use', function (): void {
+test('ranetrace:test-analytics names the list this machine copied and the last download apart', function (): void {
     $this->freezeTime();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24', '198.51.100.0/24'], ['2001:db8:1::/48']));
+    DataCenterRanges::contains('203.0.113.10');
     $this->travel(3)->hours();
+    DataCenterRanges::renew();
+    $this->travel(2)->hours();
 
     $this->artisan('ranetrace:test-analytics')
         ->expectsOutputToContain('Exclude data center addresses')
-        ->expectsOutputToContain('Downloaded, copied to this machine, version 0123456789abcdef, 2 IPv4 and 1 IPv6 ranges, 3 hours old')
+        ->expectsOutputToContain('Downloaded 5 hours ago and copied to this machine: version 0123456789abcdef, 2 IPv4 and 1 IPv6 ranges')
+        ->expectsOutputToContain('Version 0123456789abcdef, confirmed current 2 hours ago')
         ->assertSuccessful();
 });
 
-test('ranetrace:test-analytics says when the bundled data center list is in use', function (): void {
+test('ranetrace:test-analytics says when this machine copied the bundled data center list and nothing was downloaded', function (): void {
+    DataCenterRanges::contains('203.0.113.10');
+
     $this->artisan('ranetrace:test-analytics')
-        ->expectsOutputToContain('The bundled snapshot, copied to this machine (no download has reached it yet), version ')
+        ->expectsOutputToContain(' ago and copied to this machine: version ')
+        ->expectsOutputToContain('None in the cache store yet (ranetrace:work downloads the list once a day)')
         ->assertSuccessful();
 });
 
-test('ranetrace:test-analytics says when this machine cannot keep a copy of the data center list', function (): void {
-    $directory = dirname(localDataCenterCopyPath());
-    mkdir($directory, 0755, true);
-    chmod($directory, 0555);
+test('ranetrace:test-analytics reads the bundled data center list from the package and makes no copy on a machine that has none', function (): void {
+    $this->artisan('ranetrace:test-analytics')
+        ->expectsOutputToContain(' ago and read from the package (this machine has no copy yet): version ')
+        ->assertSuccessful();
 
-    try {
-        $this->artisan('ranetrace:test-analytics')
-            ->expectsOutputToContain('The bundled snapshot, read from the package (this machine cannot keep a copy), version ')
-            ->assertSuccessful();
-    } finally {
-        chmod($directory, 0755);
-    }
+    expect(file_exists(localDataCenterCopyPath()))->toBeFalse();
 });
 
 test('ranetrace:test-analytics gives the age of the data center list in the unit that fits it', function (int $seconds, string $age): void {
     $this->freezeTime();
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
+    DataCenterRanges::contains('203.0.113.10');
     $this->travel($seconds)->seconds();
 
     $this->artisan('ranetrace:test-analytics')
-        ->expectsOutputToContain("1 IPv4 and 0 IPv6 ranges, {$age} old")
+        ->expectsOutputToContain("Downloaded {$age} ago and copied to this machine: version 0123456789abcdef, 1 IPv4 and 0 IPv6 ranges")
         ->assertSuccessful();
 })->with([
     'two days' => [2 * 86400, '2 days'],

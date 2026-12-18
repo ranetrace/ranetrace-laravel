@@ -69,20 +69,20 @@ test('the first and last address of a range are inside it and the addresses next
 test('overlapping and adjacent ranges are merged into one, in any order', function (): void {
     DataCenterRanges::store(dataCenterRangeList(['10.0.1.0/24', '10.0.0.128/25', '10.0.0.0/24', '10.0.0.0/30']));
 
-    expect(DataCenterRanges::describe()['ipv4_ranges'])->toBe(1)
-        ->and(DataCenterRanges::contains('10.0.0.0'))->toBeTrue()
+    expect(DataCenterRanges::contains('10.0.0.0'))->toBeTrue()
         ->and(DataCenterRanges::contains('10.0.1.255'))->toBeTrue()
         ->and(DataCenterRanges::contains('10.0.2.0'))->toBeFalse()
-        ->and(DataCenterRanges::contains('9.255.255.255'))->toBeFalse();
+        ->and(DataCenterRanges::contains('9.255.255.255'))->toBeFalse()
+        ->and(DataCenterRanges::describe()['ipv4_ranges'])->toBe(1);
 });
 
 test('ranges with a gap between them stay apart', function (): void {
     DataCenterRanges::store(dataCenterRangeList(['10.0.0.0/24', '10.0.1.128/25']));
 
-    expect(DataCenterRanges::describe()['ipv4_ranges'])->toBe(2)
-        ->and(DataCenterRanges::contains('10.0.1.0'))->toBeFalse()
+    expect(DataCenterRanges::contains('10.0.1.0'))->toBeFalse()
         ->and(DataCenterRanges::contains('10.0.1.127'))->toBeFalse()
-        ->and(DataCenterRanges::contains('10.0.1.128'))->toBeTrue();
+        ->and(DataCenterRanges::contains('10.0.1.128'))->toBeTrue()
+        ->and(DataCenterRanges::describe()['ipv4_ranges'])->toBe(2);
 });
 
 test('host bits in a range are ignored', function (): void {
@@ -453,9 +453,9 @@ test('the broadest and the narrowest allowed prefixes are taken', function (): v
 
 test('a list without IPv6 ranges is taken and matches no IPv6 address', function (): void {
     expect(DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24'])))->toBeTrue()
-        ->and(DataCenterRanges::describe()['ipv6_ranges'])->toBe(0)
         ->and(DataCenterRanges::contains('2001:db8:1::5'))->toBeFalse()
-        ->and(DataCenterRanges::contains('203.0.113.10'))->toBeTrue();
+        ->and(DataCenterRanges::contains('203.0.113.10'))->toBeTrue()
+        ->and(DataCenterRanges::describe()['ipv6_ranges'])->toBe(0);
 });
 
 test('anything that is not a plain IP address is counted rather than matched', function (?string $ip): void {
@@ -493,18 +493,48 @@ test('renewing a downloaded list keeps it in the cache store for another 30 days
         ->and(DataCenterRanges::renew())->toBeFalse();
 });
 
-test('the description names the copy this machine searches', function (): void {
+test('the description names the copy on this machine and the download the api last confirmed', function (): void {
     $this->freezeTime();
     storeTestRanges();
+    DataCenterRanges::contains('203.0.113.10');
     $this->travel(3)->hours();
+    DataCenterRanges::renew();
+    $this->travel(1)->hours();
 
     expect(DataCenterRanges::describe())->toBe([
         'source' => DataCenterRanges::SOURCE_DOWNLOADED,
         'version' => '0123456789abcdef',
         'ipv4_ranges' => 1,
         'ipv6_ranges' => 1,
-        'age_seconds' => 3 * 3600,
+        'age_seconds' => 4 * 3600,
+        'downloaded' => ['version' => '0123456789abcdef', 'confirmed_seconds_ago' => 3600],
     ]);
+});
+
+test('describing the list makes no copy on a machine that has none', function (): void {
+    storeTestRanges();
+
+    $description = DataCenterRanges::describe();
+
+    expect($description['source'])->toBe(DataCenterRanges::SOURCE_BUNDLED)
+        ->and(file_exists(localDataCenterCopyPath()))->toBeFalse();
+});
+
+test('describing the list leaves a copy that is due for a check as it is', function (): void {
+    storeTestRanges();
+    DataCenterRanges::contains('203.0.113.10');
+    DataCenterRanges::store(dataCenterRangeList(['198.51.100.0/24'], [], 'fedcba9876543210'));
+    expireLocalDataCenterCopy();
+    clearstatcache();
+    $checkedAt = filemtime(localDataCenterCopyPath());
+
+    $description = DataCenterRanges::describe();
+
+    clearstatcache();
+
+    expect($description['version'])->toBe('0123456789abcdef')
+        ->and($description['downloaded']['version'])->toBe('fedcba9876543210')
+        ->and(filemtime(localDataCenterCopyPath()))->toBe($checkedAt);
 });
 
 test('the cache store holds plain values only, never an object', function (): void {

@@ -220,7 +220,10 @@ class RanetraceAnalyticsTestCommand extends Command
 
     /**
      * Whether visits from data center addresses are dropped and, when they
-     * are, which list decides it.
+     * are, which list this machine holds and which one the worker last
+     * downloaded. The two are separate rows because they can differ: a
+     * machine copies a download at its next page visit, and a download whose
+     * version is the bundled snapshot's leaves the copy as it is.
      *
      * @return list<array{0: string, 1: string}>
      */
@@ -231,27 +234,27 @@ class RanetraceAnalyticsTestCommand extends Command
         }
 
         $list = DataCenterRanges::describe();
+        $age = $this->describeAge((int) $list['age_seconds']);
 
         $description = match ($list['source']) {
-            DataCenterRanges::SOURCE_DOWNLOADED => 'Downloaded, copied to this machine',
-            DataCenterRanges::SOURCE_BUNDLED_COPY => 'The bundled snapshot, copied to this machine (no download has reached it yet)',
-            DataCenterRanges::SOURCE_BUNDLED => 'The bundled snapshot, read from the package (this machine cannot keep a copy)',
+            DataCenterRanges::SOURCE_DOWNLOADED => "Downloaded {$age} ago and copied to this machine",
+            DataCenterRanges::SOURCE_BUNDLED_COPY => "The bundled snapshot, made {$age} ago and copied to this machine",
+            DataCenterRanges::SOURCE_BUNDLED => "The bundled snapshot, made {$age} ago and read from the package (this machine has no copy yet)",
             DataCenterRanges::SOURCE_NONE => 'None, so no visit is dropped for its address',
         };
 
         if ($list['source'] !== DataCenterRanges::SOURCE_NONE) {
-            $description .= sprintf(
-                ', version %s, %d IPv4 and %d IPv6 ranges, %s old',
-                $list['version'],
-                $list['ipv4_ranges'],
-                $list['ipv6_ranges'],
-                $this->describeAge((int) $list['age_seconds']),
-            );
+            $description .= sprintf(': version %s, %d IPv4 and %d IPv6 ranges', $list['version'], $list['ipv4_ranges'], $list['ipv6_ranges']);
         }
+
+        $download = $list['downloaded'] === null
+            ? 'None in the cache store yet (ranetrace:work downloads the list once a day)'
+            : sprintf('Version %s, confirmed current %s ago', $list['downloaded']['version'], $this->describeAge($list['downloaded']['confirmed_seconds_ago']));
 
         return [
             ['Exclude data center addresses', '✅ Yes'],
             ['Data center list', $description],
+            ['Last download of the list', $download],
         ];
     }
 
