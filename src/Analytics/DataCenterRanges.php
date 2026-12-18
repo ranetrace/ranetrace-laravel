@@ -99,16 +99,16 @@ final class DataCenterRanges
     /**
      * The most ranges a downloaded list may hold, IPv4 and IPv6 together.
      */
-    public const int MAX_ENTRIES = 200_000;
+    private const int MAX_ENTRIES = 200_000;
 
     /**
      * The broadest prefix a downloaded list may name per family. No cloud
      * network is that large, and a broader entry is how one mistake in the
      * list would stop counting a large share of real visitors.
      */
-    public const int BROADEST_IPV4_PREFIX = 8;
+    private const int BROADEST_IPV4_PREFIX = 8;
 
-    public const int BROADEST_IPV6_PREFIX = 16;
+    private const int BROADEST_IPV6_PREFIX = 16;
 
     /**
      * Held for an hour after the warning that this machine cannot keep a
