@@ -87,6 +87,8 @@ The trade-off: a person browsing through a VPN or a remote desktop hosted on one
 
 It needs the application to see the visitor's real address, which is what `$request->ip()` gives once the proxies in front of the application are trusted (see *Visitor country* below for Cloudflare). Behind a proxy or load balancer the application does not trust, `$request->ip()` is the proxy's address, and the proxy may well run on a listed network. So when a request that did not come from a trusted proxy carries `X-Forwarded-For`, `Forwarded` or `X-Real-IP`, the check is skipped and the visit counted, and the internal log says once an hour that the application appears to sit behind a proxy it does not trust. Configure trusted proxies and the check applies again. The cost: a bot that sends one of those headers straight to an application with no proxy in front passes this filter.
 
+A trusted proxy can forward more than one address the application does not trust. The nearest of them may then be another proxy rather than the visitor: Google Cloud's load balancer writes its own address after the visitor's, and so does a CDN in front of a trusted load balancer. Such a proxy runs on a listed network, so the visit is left out only when every one of those addresses is listed.
+
 Switch it off with:
 
 ```env

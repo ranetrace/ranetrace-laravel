@@ -274,7 +274,7 @@ class TrackPageVisit
         if (config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
             if ($this->seemsBehindUntrustedProxy($request)) {
                 $this->warnAboutUntrustedProxy();
-            } elseif (DataCenterRanges::contains($request->ip())) {
+            } elseif ($this->comesFromDataCenter($request)) {
                 return;
             }
         }
@@ -445,6 +445,30 @@ class TrackPageVisit
         }
 
         return false;
+    }
+
+    /**
+     * Whether every address the request may have come from is in a data
+     * center.
+     *
+     * `$request->ips()` holds one address, unless a trusted proxy forwarded
+     * more than one that the application does not trust. The nearest of
+     * those, which is `$request->ip()`, may then be a proxy the application
+     * was never told to trust rather than the visitor: Google Cloud's load
+     * balancer writes its own address after the visitor's, and so does a CDN
+     * in front of a trusted load balancer. Such a proxy runs on a listed
+     * network, so judging the visit by it alone would drop every visit of
+     * the application. A visit is left out only when all of them are listed,
+     * which still catches a bot in a data center behind such a proxy. The
+     * cost is the one `seemsBehindUntrustedProxy()` names: a bot that puts an
+     * address of its own in the forwarding header passes.
+     */
+    private function comesFromDataCenter(Request $request): bool
+    {
+        $addresses = $request->ips();
+
+        return $addresses !== []
+            && array_all($addresses, static fn (?string $address): bool => DataCenterRanges::contains($address));
     }
 
     private function warnAboutUntrustedProxy(): void
