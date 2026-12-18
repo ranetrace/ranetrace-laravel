@@ -17,6 +17,7 @@ use Pest\Plugins\Tia\Recorder;
 use Pest\Support\Container;
 use PHPUnit\Framework\Assert;
 use Psr\Log\LoggerInterface;
+use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
@@ -271,7 +272,7 @@ function dataCenterRangeList(array $ipv4, array $ipv6 = [], string $version = '0
  */
 function localDataCenterCopyPath(): string
 {
-    return storage_path(Ranetrace\Laravel\Analytics\DataCenterRanges::LOCAL_FILE);
+    return storage_path(DataCenterRanges::LOCAL_FILE);
 }
 
 /**
@@ -280,7 +281,7 @@ function localDataCenterCopyPath(): string
  */
 function expireLocalDataCenterCopy(): void
 {
-    touch(localDataCenterCopyPath(), time() - Ranetrace\Laravel\Analytics\DataCenterRanges::SYNC_SECONDS - 1);
+    touch(localDataCenterCopyPath(), time() - DataCenterRanges::SYNC_SECONDS - 1);
 }
 
 /**
