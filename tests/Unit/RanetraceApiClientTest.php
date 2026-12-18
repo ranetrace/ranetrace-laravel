@@ -270,6 +270,19 @@ test('a heartbeat without a key is refused before anything is sent, in the shape
     Http::assertNothingSent();
 });
 
+test('a data center range download without a key is refused before anything is sent, in the shape of a refused batch', function (): void {
+    Http::fake();
+    config(['ranetrace.key' => null]);
+    $client = new RanetraceApiClient(null);
+
+    $download = $client->fetchDataCenterRanges(null);
+
+    expect($download)->toBe($client->sendErrorBatch([['message' => 'Test']]))
+        ->and($download['status'])->toBe(0)
+        ->and($download['error'])->toBe('API key not configured');
+    Http::assertNothingSent();
+});
+
 test('a heartbeat that gets no answer comes back as status 0 instead of throwing', function (): void {
     Http::fake(fn () => throw new ConnectionException('cURL error 7: Failed to connect to api.ranetrace.com port 443 for https://api.ranetrace.com/v1/heartbeat'));
 
