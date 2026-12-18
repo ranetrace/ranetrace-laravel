@@ -141,8 +141,10 @@ class RanetraceWorkCommand extends Command
     /**
      * Dispatch at most one download of the data center range list per claim,
      * and only while the page-visit filter that reads it can run. The claim
-     * lasts a day; the job shortens it to an hour when the download does not
-     * succeed. Like the heartbeat, it never changes the exit code.
+     * lasts a day. It is shortened to an hour by the job when the download
+     * does not succeed, and here when the job cannot be dispatched, so a
+     * broken queue is tried once an hour. Like the heartbeat, it never changes
+     * the exit code.
      */
     protected function dispatchDataCenterRangesRefresh(): void
     {
@@ -156,7 +158,13 @@ class RanetraceWorkCommand extends Command
                 return;
             }
 
-            RefreshDataCenterRangesJob::dispatch();
+            try {
+                RefreshDataCenterRangesJob::dispatch();
+            } catch (Throwable $e) {
+                RefreshDataCenterRangesJob::retrySooner();
+
+                throw $e;
+            }
 
             $this->info('Dispatched data center range refresh job.');
         } catch (Throwable $e) {

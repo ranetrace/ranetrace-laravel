@@ -59,6 +59,19 @@ class RefreshDataCenterRangesJob implements ShouldQueue
     }
 
     /**
+     * Leave an hour of the dispatch claim, so the next attempt is an hour
+     * away instead of a day.
+     */
+    public static function retrySooner(): void
+    {
+        try {
+            BatchConfig::cacheStore()->put(self::DISPATCH_CLAIM_KEY, now()->getTimestamp(), self::RETRY_CLAIM_SECONDS);
+        } catch (Throwable $e) {
+            InternalLogger::warning('The data center range refresh claim could not be shortened', ['exception' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * Never throws: an exception that escapes a queued job lands in the host
      * application's exception handler and its failed_jobs table, for a list
      * that the next attempt can fetch.
@@ -67,12 +80,12 @@ class RefreshDataCenterRangesJob implements ShouldQueue
     {
         try {
             if (! $this->refresh($client)) {
-                $this->retrySooner();
+                self::retrySooner();
             }
         } catch (Throwable $e) {
             InternalLogger::error('Data center range refresh failed', ['exception' => $e->getMessage()]);
 
-            $this->retrySooner();
+            self::retrySooner();
         }
     }
 
@@ -84,7 +97,7 @@ class RefreshDataCenterRangesJob implements ShouldQueue
     {
         InternalLogger::warning('Data center range refresh job failed', ['exception' => $exception->getMessage()]);
 
-        $this->retrySooner();
+        self::retrySooner();
     }
 
     /**
@@ -125,14 +138,5 @@ class RefreshDataCenterRangesJob implements ShouldQueue
         ]);
 
         return false;
-    }
-
-    private function retrySooner(): void
-    {
-        try {
-            BatchConfig::cacheStore()->put(self::DISPATCH_CLAIM_KEY, now()->getTimestamp(), self::RETRY_CLAIM_SECONDS);
-        } catch (Throwable $e) {
-            InternalLogger::warning('The data center range refresh claim could not be shortened', ['exception' => $e->getMessage()]);
-        }
     }
 }

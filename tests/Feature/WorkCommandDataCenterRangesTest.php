@@ -109,6 +109,30 @@ test('a refresh that cannot be dispatched leaves the run successful with the hea
     expect($heartbeats)->toBe(1);
 });
 
+test('a refresh that could not be dispatched is tried again an hour later', function (): void {
+    $this->freezeTime();
+    $attempts = 0;
+    Bus::shouldReceive('dispatch')
+        ->with(Mockery::type(RefreshDataCenterRangesJob::class))
+        ->andReturnUsing(function () use (&$attempts): never {
+            $attempts++;
+
+            throw new RuntimeException('queue backend unavailable');
+        });
+    Bus::shouldReceive('dispatch')->with(Mockery::type(SendHeartbeatToRanetraceJob::class));
+
+    $this->artisan('ranetrace:work')->assertSuccessful();
+    $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS - 1)->seconds();
+    $this->artisan('ranetrace:work')->assertSuccessful();
+
+    expect($attempts)->toBe(1);
+
+    $this->travel(1)->seconds();
+    $this->artisan('ranetrace:work')->assertSuccessful();
+
+    expect($attempts)->toBe(2);
+});
+
 test('a cache store that cannot claim the refresh leaves the run successful', function (): void {
     Bus::fake();
     useBatchCacheStoreWhoseAddThrows();
