@@ -861,14 +861,16 @@ test('a visit from a data center address is not captured, and one from just outs
     'an IPv4-mapped IPv6 address inside the IPv4 range' => ['::ffff:203.0.113.10', false],
 ]);
 
-test('with the data center filter off a visit from a data center address is captured', function (): void {
+test('with the data center filter off a visit from a data center address is captured, and no proxy warning is written', function (): void {
     Bus::fake();
     config(['ranetrace.website_analytics.bot_detection.exclude_data_center_ips' => false]);
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
     visitFrom('203.0.113.10');
+    visitFrom('203.0.113.11', ['X-Forwarded-For' => '198.51.100.7']);
 
-    Bus::assertDispatched(HandlePageVisitJob::class);
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
+    expect(internalLogText())->not->toContain('appears to sit behind a proxy it does not trust');
 });
 
 test('before any download a visit from an address in the bundled snapshot is not captured', function (): void {
