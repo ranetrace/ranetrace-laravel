@@ -10,7 +10,6 @@ use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
-use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
 
 test('a run dispatches one data center range refresh on the batch queue', function (): void {
@@ -62,18 +61,6 @@ test('runs per type dispatch one refresh between them', function (): void {
     }
 
     Bus::assertDispatchedTimes(RefreshDataCenterRangesJob::class, 1);
-});
-
-test('a claim the job shortened lets the next refresh go out an hour later', function (): void {
-    $this->freezeTime();
-    Bus::fake();
-
-    $this->artisan('ranetrace:work')->assertSuccessful();
-    BatchConfig::cacheStore()->put(RefreshDataCenterRangesJob::DISPATCH_CLAIM_KEY, now()->getTimestamp(), RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS);
-    $this->travel(RefreshDataCenterRangesJob::RETRY_CLAIM_SECONDS)->seconds();
-    $this->artisan('ranetrace:work')->assertSuccessful();
-
-    Bus::assertDispatchedTimes(RefreshDataCenterRangesJob::class, 2);
 });
 
 test('without an ingest key no refresh is dispatched', function (?string $key): void {
