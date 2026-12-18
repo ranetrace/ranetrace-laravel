@@ -97,6 +97,13 @@ final class DataCenterRanges
     public const string SOURCE_NONE = 'none';
 
     /**
+     * Bytes per packed range: a start and an end address.
+     */
+    public const int IPV4_RECORD_BYTES = 8;
+
+    public const int IPV6_RECORD_BYTES = 32;
+
+    /**
      * The most ranges a downloaded list may hold, IPv4 and IPv6 together.
      */
     private const int MAX_ENTRIES = 200_000;
@@ -135,13 +142,6 @@ final class DataCenterRanges
     private const string HEADER_PACK_FORMAT = 'a8a64JNN';
 
     private const int HEADER_BYTES = 88;
-
-    /**
-     * Bytes per packed range: a start and an end address.
-     */
-    private const int IPV4_RECORD_BYTES = 8;
-
-    private const int IPV6_RECORD_BYTES = 32;
 
     /**
      * The first twelve bytes of an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`).
@@ -316,6 +316,14 @@ final class DataCenterRanges
             intdiv(mb_strlen($ipv4, '8bit'), self::IPV4_RECORD_BYTES),
             intdiv(mb_strlen($ipv6, '8bit'), self::IPV6_RECORD_BYTES),
         ).$ipv4.$ipv6;
+    }
+
+    /**
+     * The snapshot that ships with the package.
+     */
+    public static function bundledPath(): string
+    {
+        return dirname(__DIR__, 2).'/resources/data-center-ranges.bin';
     }
 
     /**
@@ -572,11 +580,6 @@ final class DataCenterRanges
     private static function localPath(): string
     {
         return storage_path(self::LOCAL_FILE);
-    }
-
-    private static function bundledPath(): string
-    {
-        return dirname(__DIR__, 2).'/resources/data-center-ranges.bin';
     }
 
     /**

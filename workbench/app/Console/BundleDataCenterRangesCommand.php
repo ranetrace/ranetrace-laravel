@@ -62,7 +62,7 @@ class BundleDataCenterRangesCommand extends Command
             return self::FAILURE;
         }
 
-        $target = (string) ($this->option('output') ?: dirname(__DIR__, 3).'/resources/data-center-ranges.bin');
+        $target = (string) ($this->option('output') ?: DataCenterRanges::bundledPath());
 
         file_put_contents($target, DataCenterRanges::fileContents($packed['version'], $generatedAt, $packed['ipv4'], $packed['ipv6']));
 
@@ -70,8 +70,8 @@ class BundleDataCenterRangesCommand extends Command
             'Wrote %s: version %s, %d IPv4 and %d IPv6 ranges after merging.',
             $target,
             $packed['version'],
-            intdiv(mb_strlen($packed['ipv4'], '8bit'), 8),
-            intdiv(mb_strlen($packed['ipv6'], '8bit'), 32),
+            intdiv(mb_strlen($packed['ipv4'], '8bit'), DataCenterRanges::IPV4_RECORD_BYTES),
+            intdiv(mb_strlen($packed['ipv6'], '8bit'), DataCenterRanges::IPV6_RECORD_BYTES),
         ));
 
         return self::SUCCESS;
