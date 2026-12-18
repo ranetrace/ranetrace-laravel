@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\CacheHit;
+use Illuminate\Support\Facades\Event;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\BatchConfig;
 
@@ -189,7 +191,7 @@ test('a check on a copy that is due reads the version alone when the version is 
     DataCenterRanges::contains('203.0.113.10');
 
     $reads = [];
-    Illuminate\Support\Facades\Event::listen(Illuminate\Cache\Events\CacheHit::class, function ($event) use (&$reads): void {
+    Event::listen(CacheHit::class, function (CacheHit $event) use (&$reads): void {
         $reads[] = $event->key;
     });
 
