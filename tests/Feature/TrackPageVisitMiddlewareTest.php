@@ -906,9 +906,11 @@ test('a visit is counted while this machine\'s copy of the list is unusable', fu
 
 test('the data center list is not read for a request an earlier filter already dropped', function (): void {
     Bus::fake();
+    config(['ranetrace.website_analytics.min_human_score' => 0]);
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    visitFrom('203.0.113.10', ['User-Agent' => 'Googlebot/2.1 (+http://www.google.com/bot.html)']);
+    // A generic Accept header is what the filter right before the data center check drops.
+    visitFrom('203.0.113.10', ['Accept' => '*/*']);
 
     expect(is_file(localDataCenterCopyPath()))->toBeFalse();
 
