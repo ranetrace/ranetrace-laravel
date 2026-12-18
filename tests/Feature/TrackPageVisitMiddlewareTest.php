@@ -876,7 +876,7 @@ test('with the data center filter off a visit from a data center address is capt
 test('before any download a visit from an address in the bundled snapshot is not captured', function (): void {
     Bus::fake();
 
-    visitFrom('43.172.0.1');
+    visitFrom(TENCENT_CLOUD_ADDRESS);
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
