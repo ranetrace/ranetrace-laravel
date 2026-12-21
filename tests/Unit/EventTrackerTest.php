@@ -27,7 +27,7 @@ test('it validates event names correctly', function (): void {
     expect(EventTracker::validateEventName(str_repeat('a', 51)))->toBeFalse(); // Too long
 });
 
-test('it throws exception for invalid event names when validation is enabled', function (): void {
+test('it throws exception for invalid event names', function (): void {
     expect(fn () => EventTracker::ensureValidEventName('Invalid Event!'))
         ->toThrow(InvalidArgumentException::class);
 });
@@ -42,18 +42,6 @@ test('it tracks events successfully with validation', function (): void {
 
         return $eventData['event_name'] === 'user_registered'
             && $eventData['properties']['source'] === 'test';
-    });
-});
-
-test('it tracks events without validation when disabled', function (): void {
-    Queue::fake();
-
-    Ranetrace::trackEvent('Invalid Event Name!', ['test' => true], null, false);
-
-    Queue::assertPushed(HandleEventJob::class, function ($job): bool {
-        $eventData = $job->getEventData();
-
-        return $eventData['event_name'] === 'Invalid Event Name!';
     });
 });
 

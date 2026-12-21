@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Ranetrace\Laravel\Events\EventTracker;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Tests\Contract\ContractFields;
@@ -156,3 +157,32 @@ test('the log payload attaches the extra vocabulary the contract describes', fun
         ->and($extra['framework'])->toBe('laravel')
         ->and($extra['framework_version'])->toBe(app()->version());
 });
+
+/**
+ * A name the package takes and the endpoint refuses is an event that is
+ * captured, sent and lost; one the package refuses and the endpoint takes
+ * throws in the host's code for nothing.
+ */
+test('the event name check takes exactly the names the contract takes', function (string $name): void {
+    $rule = WireContract::item('events')['fields']['event_name'];
+
+    $isTakenByContract = mb_strlen($name) >= $rule['min']
+        && mb_strlen($name) <= $rule['max']
+        && preg_match($rule['pattern'], $name) === 1;
+
+    expect(EventTracker::validateEventName($name))->toBe($isTakenByContract);
+})->with([
+    'the shortest' => ['abc'],
+    'one character short' => ['ab'],
+    'the longest' => [str_repeat('a', 50)],
+    'one character long' => [str_repeat('a', 51)],
+    'digits and underscores' => ['a1_b2'],
+    'a leading digit' => ['1sale'],
+    'a leading underscore' => ['_sale'],
+    'a capital' => ['Legacy_signup'],
+    'a dot' => ['legacy.signup'],
+    'a dash' => ['legacy-signup'],
+    'a space' => ['legacy signup'],
+    'a letter outside ascii' => ['verkocht_één'],
+    'nothing' => [''],
+]);

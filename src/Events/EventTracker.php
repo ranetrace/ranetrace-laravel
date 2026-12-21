@@ -51,6 +51,10 @@ class EventTracker
      * - 3-50 characters long
      * - Start with a letter
      * - Only contain letters, numbers, and underscores
+     *
+     * It is the rule the events endpoint refuses an event by, so there is no
+     * way around it: an event under any other name would be captured, sent and
+     * lost.
      */
     public static function validateEventName(string $eventName): bool
     {
@@ -160,14 +164,5 @@ class EventTracker
     {
         self::ensureValidEventName($eventName);
         Ranetrace::trackEvent($eventName, $properties, $userId);
-    }
-
-    /**
-     * Track custom event without validation (for advanced users who need flexibility)
-     * Use this only if you need to bypass validation for specific cases
-     */
-    public static function customUnsafe(string $eventName, array $properties = [], int|string|null $userId = null): void
-    {
-        Ranetrace::trackEvent($eventName, $properties, $userId, false);
     }
 }

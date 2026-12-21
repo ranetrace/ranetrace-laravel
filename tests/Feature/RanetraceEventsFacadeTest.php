@@ -150,12 +150,3 @@ test('custom event helper works with valid name', function (): void {
             && $eventData['properties']['source'] === 'footer';
     });
 });
-
-test('custom unsafe helper bypasses validation', function (): void {
-    Queue::fake();
-
-    // Should not throw exception
-    RanetraceEvents::customUnsafe('Invalid Event Name!', ['test' => true]);
-
-    Queue::assertPushed(HandleEventJob::class);
-});

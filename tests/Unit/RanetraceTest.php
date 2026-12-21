@@ -164,13 +164,9 @@ test('trackEvent scrubs secrets inside URL values in event properties', function
 
 // --- trackEvent(): validation stays loud, the rest is isolated ---
 
-test('trackEvent throws on an invalid event name when validation is enabled', function (): void {
+test('trackEvent throws on an invalid event name', function (): void {
     expect(fn () => (new Ranetrace)->trackEvent('Invalid Name!!'))
         ->toThrow(InvalidArgumentException::class);
-});
-
-test('trackEvent does not throw on an invalid event name when validation is disabled', function (): void {
-    expectNoThrow(fn () => (new Ranetrace)->trackEvent('Invalid Name!!', validate: false));
 });
 
 test('trackEvent throws on an invalid event name while capture is off', function (string $setting, mixed $value): void {
@@ -188,14 +184,6 @@ test('trackEvent throws on an invalid event name while capture is off', function
     'events disabled' => ['ranetrace.events.enabled', false],
     'package disabled' => ['ranetrace.enabled', false],
 ]);
-
-test('trackEvent with validation disabled stays a silent no-op while capture is off', function (): void {
-    Config::set('ranetrace.key', null);
-
-    expectNoThrow(fn () => (new Ranetrace)->trackEvent('Invalid Name!!', validate: false));
-
-    Queue::assertNothingPushed();
-});
 
 // --- header allowlist + bounded shape ---
 //

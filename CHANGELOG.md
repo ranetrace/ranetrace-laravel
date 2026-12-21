@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Removed
+- **Breaking: an event name can no longer skip the name check.** `RanetraceEvents::customUnsafe()` and the `validate` argument of `Ranetrace::trackEvent()` are gone. The API holds an event name to the same rule as the package (3 to 50 characters, lowercase letters, digits and underscores, starting with a letter) and refuses every other name, so an event tracked through either was captured, sent and never stored. On upgrade, search your code for `customUnsafe` and `validate: false`: a call that still uses one throws an `Error`. Use `RanetraceEvents::custom()` or `Ranetrace::trackEvent()` with a name that follows the rule, and put a name from another system in a property: `Ranetrace::trackEvent('legacy_signup', ['original_name' => 'Legacy.Signup'])`. A `false` passed as the fourth argument by position is ignored, so the name is checked and an invalid one throws `InvalidArgumentException`
+
 ## [1.12.0] - 2026-12-18
 
 ### Added

@@ -17,7 +17,6 @@ use Illuminate\Support\Facades\Facade;
  * @method static void userLoggedIn(int|string|null $userId = null, array $additionalProperties = [])
  * @method static void pageView(string $pageName, array $additionalProperties = [])
  * @method static void custom(string $eventName, array $properties = [], int|string|null $userId = null)
- * @method static void customUnsafe(string $eventName, array $properties = [], int|string|null $userId = null)
  */
 class RanetraceEvents extends Facade
 {

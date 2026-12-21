@@ -11,8 +11,8 @@ Use this skill when implementing custom event tracking for analytics, e-commerce
 
 ## Facades
 
-- `Ranetrace::trackEvent(string $eventName, array $properties = [], int|string|null $userId = null, bool $validate = true)`: low-level tracking (`$userId` accepts int or string for UUID models; `$validate: false` skips snake_case name validation)
-- `RanetraceEvents`: convenience methods with built-in validation
+- `Ranetrace::trackEvent(string $eventName, array $properties = [], int|string|null $userId = null)`: low-level tracking (`$userId` accepts int or string for UUID models)
+- `RanetraceEvents`: convenience methods for common events, and `custom()` for a name of your own
 
 ## Standard event constants
 
@@ -77,25 +77,22 @@ RanetraceEvents::pageView('pricing-page');
 ### Custom events
 
 ```php
-// Custom event with validation (enforces naming rules)
+// Custom event (the name must follow the naming rules below)
 RanetraceEvents::custom('feature_toggled', [
     'feature' => 'dark_mode',
     'enabled' => true,
 ]);
-
-// Custom event without validation (advanced use only)
-RanetraceEvents::customUnsafe('My.Custom.Event', $properties);
 ```
 
 ## Event naming rules
 
-Event names are validated by default and must:
+Every event name is checked and must:
 - Use `snake_case` format (lowercase with underscores)
 - Be 3-50 characters long
 - Start with a letter
 - Only contain letters, numbers, and underscores
 
-An invalid name throws an `InvalidArgumentException`. `RanetraceEvents::custom()` and `Ranetrace::trackEvent()` both check on every call, whether or not capture is on, so a bad name fails locally rather than first in production. `validate: false` on `trackEvent()` skips the check.
+An invalid name throws an `InvalidArgumentException`. `RanetraceEvents::custom()` and `Ranetrace::trackEvent()` both check on every call, whether or not capture is on, so a bad name fails locally rather than first in production. The API refuses every other name, so there is no option to skip the check. To keep a name from another system, track the event under a valid name and put the original in a property. A name built at runtime can fail in production, where the exception reaches the code that tracks, so use fixed names.
 
 Valid: `user_registered`, `checkout_completed`, `feature_toggled`
 Invalid: `UserRegistered`, `a`, `123_event`, `my-event`
