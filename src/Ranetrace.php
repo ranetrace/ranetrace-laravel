@@ -11,6 +11,7 @@ use Ranetrace\Laravel\Events\EventTracker;
 use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
 use Ranetrace\Laravel\Jobs\HandleEventJob;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\BladeFrameMapper;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
@@ -118,11 +119,7 @@ class Ranetrace
         try {
             $data = $this->buildErrorPayload($exception);
 
-            if (config('ranetrace.errors.queue', true)) {
-                HandleErrorJob::dispatch($data);
-            } else {
-                HandleErrorJob::dispatchSync($data);
-            }
+            CaptureDispatcher::dispatch(new HandleErrorJob($data), (bool) config('ranetrace.errors.queue', true));
         } catch (Throwable $e) {
             InternalLogger::error('Failed to capture exception', [
                 'exception' => $e->getMessage(),

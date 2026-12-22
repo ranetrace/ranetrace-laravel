@@ -8,6 +8,7 @@ use Monolog\Handler\AbstractProcessingHandler;
 use Monolog\LogRecord;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Ranetrace;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
@@ -94,10 +95,6 @@ class RanetraceLogHandler extends AbstractProcessingHandler
             RouteSecretResolver::resolver(),
         );
 
-        if (config('ranetrace.logging.queue', true)) {
-            HandleLogJob::dispatch($logData);
-        } else {
-            HandleLogJob::dispatchSync($logData);
-        }
+        CaptureDispatcher::dispatch(new HandleLogJob($logData), (bool) config('ranetrace.logging.queue', true));
     }
 }
