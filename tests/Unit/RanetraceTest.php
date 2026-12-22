@@ -12,6 +12,7 @@ use Ranetrace\Laravel\Jobs\HandleErrorJob;
 use Ranetrace\Laravel\Jobs\HandleEventJob;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Php\Http\EndpointTable;
 
 beforeEach(function (): void {
     Queue::fake();
@@ -61,6 +62,21 @@ test('report ignores an exception thrown from inside the package', function (): 
         $internal = null;
     } catch (Throwable $e) {
         // $e->getFile() is .../src/Events/EventTracker.php
+        $internal = $e;
+    }
+
+    expect($internal)->toBeInstanceOf(Throwable::class);
+
+    (new Ranetrace)->report($internal);
+
+    Queue::assertNothingPushed();
+});
+
+test('report ignores an exception thrown from inside the shared core', function (): void {
+    try {
+        EndpointTable::contract()->get('no such type');
+        $internal = null;
+    } catch (Throwable $e) {
         $internal = $e;
     }
 

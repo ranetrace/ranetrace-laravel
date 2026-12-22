@@ -15,9 +15,11 @@ use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\CoreDiagnostics;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
+use Ranetrace\Php\Config as CoreConfiguration;
 use Ranetrace\Php\Errors\ErrorContext;
 use Ranetrace\Php\Errors\PayloadBuilder;
 use Ranetrace\Php\Events\EventItemBuilder;
+use ReflectionClass;
 use Throwable;
 
 /**
@@ -223,16 +225,20 @@ class Ranetrace
     }
 
     /**
-     * Whether the exception was thrown from inside this package, i.e. it is one
-     * of Ranetrace's own operational failures rather than a host application
-     * error. Detection is by throw-site file only (getFile()), deliberately NOT
+     * Whether the exception was thrown from inside this package or the shared
+     * core, i.e. it is one of Ranetrace's own operational failures rather than a
+     * host application error. The core's directory is asked of the core itself,
+     * because where Composer puts it is the host's to decide. Detection is by throw-site file only (getFile()), deliberately NOT
      * by walking the stack trace: the analytics middleware sits in every web
      * request's call stack, so a trace-based check would misclassify ordinary
      * host exceptions as internal and silently stop capturing them.
      */
     private function isInternalException(Throwable $exception): bool
     {
-        return str_starts_with($exception->getFile(), __DIR__.DIRECTORY_SEPARATOR);
+        $coreDirectory = dirname((string) (new ReflectionClass(CoreConfiguration::class))->getFileName());
+
+        return str_starts_with($exception->getFile(), __DIR__.DIRECTORY_SEPARATOR)
+            || str_starts_with($exception->getFile(), $coreDirectory.DIRECTORY_SEPARATOR);
     }
 
     /**
