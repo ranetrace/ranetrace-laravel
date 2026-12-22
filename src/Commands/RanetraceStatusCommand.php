@@ -22,6 +22,12 @@ use Throwable;
  */
 class RanetraceStatusCommand extends Command
 {
+    /**
+     * What to check when the worker is scheduled and the drain is stalled all
+     * the same.
+     */
+    protected const string CRON_AND_QUEUE_WORKER = 'that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs';
+
     protected $signature = 'ranetrace:status
                             {--json : Output as JSON instead of formatted text}';
 
@@ -425,10 +431,10 @@ class RanetraceStatusCommand extends Command
         }
 
         if ($isConditional) {
-            return '<fg=cyan>ranetrace:work</> is scheduled, but a condition on its schedule line may hold it back. If the condition lets it run now, check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs.';
+            return '<fg=cyan>ranetrace:work</> is scheduled, but a condition on its schedule line may hold it back. If the condition lets it run now, check '.self::CRON_AND_QUEUE_WORKER.'.';
         }
 
-        return '<fg=cyan>ranetrace:work</> is scheduled. Check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs.';
+        return '<fg=cyan>ranetrace:work</> is scheduled. Check '.self::CRON_AND_QUEUE_WORKER.'.';
     }
 
     /**
@@ -454,10 +460,10 @@ class RanetraceStatusCommand extends Command
         }
 
         if ($isConditional) {
-            return 'A condition on the schedule line of ranetrace:work may hold it back. If the condition lets it run now, check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs';
+            return 'A condition on the schedule line of ranetrace:work may hold it back. If the condition lets it run now, check '.self::CRON_AND_QUEUE_WORKER;
         }
 
-        return 'Check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs';
+        return 'Check '.self::CRON_AND_QUEUE_WORKER;
     }
 
     /**
