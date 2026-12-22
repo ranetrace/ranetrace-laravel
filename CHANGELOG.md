@@ -6,15 +6,16 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
-**Before you update:** if `CACHE_STORE` is not set in your environment, run `php artisan ranetrace:work` with your queue worker until the buffers are empty. They were in the `file` store and are now in your app's default store. A published `config/ranetrace.php` keeps its own `cache_driver` line until you change it. Also look in `.env` for `RANETRACE_` settings that hold `on` or `yes`: they have to be `true` now.
+**Before you update:** if `CACHE_STORE` is not set in your environment, run `php artisan ranetrace:work` with your queue worker until the buffers are empty. They were in the `file` store and are now in your app's default store. A published `config/ranetrace.php` keeps its own `cache_driver` line until you change it. Also look in `.env` for `RANETRACE_` settings that hold `on` or `yes`: they have to be `true` now. If you published the package's views, publish them again with `--force`: an older copy still reads such a setting the old way.
 
 ### Added
 - **`ranetrace:work` deletes Ranetrace's own expired rows from a `database` cache store.** Laravel deletes such a row only when its key is read again, and some keys never are, such as one per page view for the analytics beacon
-- **`ranetrace:status` names an on/off setting that holds another word than true or false.** In `--json` it is `config.switch_warnings`, a list that is empty when there is none
+- **`ranetrace:status` names an on/off setting that holds another word than true or false.** In `--json` it is `config.switch_warnings`, a list that is empty when there is none. The dashboard names it too
 
 ### Changed
 - **Breaking: an on/off setting is on only for `true` or `1`.** `RANETRACE_LOGGING_ENABLED=off` switched logging on, because every word but `false` counted as true. `true`, `false`, `1` and `0` are read as what they say, in any case, and every other word is off, `on` and `yes` included, also for a setting that is on by default. `RANETRACE_ENABLED=on` stops all capture. `ranetrace:work` names the setting and the word in the internal log, at most once an hour
 - **Breaking: the buffers live in the app's default cache store when `RANETRACE_BATCH_CACHE_DRIVER` is not set.** Without `CACHE_STORE` in the environment they went to the `file` store, whatever `cache.default` said, so a worker on another machine never saw them
+- **Breaking: on Laravel 12 the package needs 12.10 or later.** Before that, Laravel does not say when a transaction rolls back, which the first fix below depends on
 - **Breaking: the package requires `laravel/framework` instead of `illuminate/support`.** It already used parts that only the framework has
 - **Only requests for an HTML page count as page visits.** JSON calls, images and Inertia refreshes of part of a page were counted too. Inertia page visits and browser prefetches still count. Visit numbers can go down on upgrade
 - **Each buffer holds at most 6 MB, besides its maximum number of items.** The oldest items are dropped first and the internal log says so. A few thousand large errors made a value that a `database` cache table refuses and that a worker with 128 MB of memory cannot read. A larger buffer shrinks on its next write. The dashboard names both limits
@@ -22,10 +23,11 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 - **Durations in `ranetrace:status` and on the dashboard use hours and days**: `5h 0m` instead of `300m 0s`
 
 ### Fixed
-- **Errors and log lines captured in a database transaction that rolls back arrive.** They were lost with the `database` queue, whose job row was rolled back too, and with a queue that has `after_commit`. The first needs Laravel 12.10 or later. Events still follow the transaction
+- **Errors and log lines captured in a database transaction that rolls back arrive.** They were lost with the `database` queue, whose job row was rolled back too, and with a queue that has `after_commit`. Events still follow the transaction
 - **A capture job that fails no longer queues new capture jobs.** Without a `cache_locks` table, for example, the worker reported each failure to the application's exception handler and log, and Ranetrace queued a new job for each report. The job now tries three times and then fails without being reported
+- **Listeners of your own no longer make Ranetrace feed itself.** A `Queue::failing()`, query or cache listener that logs, reports or tracks an event did so for Ranetrace's own jobs too, and each of those queued the next job. While one of its jobs runs, Ranetrace captures nothing
 - **Pages opened through Livewire's `wire:navigate` are counted as visits.** A page loaded ahead on press or hover counts too
-- **Visitors on ChromeOS, FreeBSD and other X11 systems, and in the browsers inside iPhone apps, score like any other browser.** On FreeBSD and inside iPhone apps a visit without a referrer was dropped as a bot
+- **Visitors on ChromeOS, FreeBSD and other X11 systems, and in the browsers inside iPhone and iPad apps, score like any other browser.** On FreeBSD and inside such apps a visit without a referrer was dropped as a bot
 - **An unknown log level no longer switches the channel off.** `RANETRACE_LOGGING_LEVEL=verbose` means `notice`, an unknown `RANETRACE_INTERNAL_LOGGING_LEVEL` means `debug`, and `ranetrace:work` names the word in the internal log. A level is accepted in any case
 
 ### Removed
