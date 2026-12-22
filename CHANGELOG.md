@@ -29,6 +29,10 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 - **Pages opened through Livewire's `wire:navigate` are counted as visits.** A page loaded ahead on press or hover counts too
 - **Visitors on ChromeOS, FreeBSD and other X11 systems, and in the browsers inside iPhone and iPad apps, score like any other browser.** On FreeBSD and inside such apps a visit without a referrer was dropped as a bot
 - **An unknown log level no longer switches the channel off.** `RANETRACE_LOGGING_LEVEL=verbose` means `notice`, an unknown `RANETRACE_INTERNAL_LOGGING_LEVEL` means `debug`, and `ranetrace:work` names the word in the internal log. A level is accepted in any case
+- **A blank `RANETRACE_BATCH_LOCK_WAIT` means the default of 1 second.** It counted as 0, so a capture did not wait at all for a buffer another process was writing. `0` still means not waiting
+- **`ranetrace:status` no longer says that nothing is sent while `RANETRACE_ENABLED` is false.** Nothing new is captured, but items already buffered are still sent. The Reporting section and the dashboard say so too
+- **The test commands show the timeout that is really used.** A blank or zero timeout was printed as it was, while requests get 10 seconds
+- **`ranetrace:test-logging` shows the level of a `ranetrace` channel you defined in `config/logging.php`.** It showed `RANETRACE_LOGGING_LEVEL`
 
 ### Removed
 - **Breaking: public methods that nothing used.** `RanetraceApiClient::sendErrorBatch()`, `sendJavaScriptErrorBatch()`, `sendEventBatch()`, `sendLogBatch()` and `sendPageVisitBatch()` (use `sendBatchOfType()`), `RanetraceBatchBuffer::getAvailableTypes()` and the `$maxItems` argument of `SendBatchToRanetraceJob`
