@@ -164,17 +164,19 @@ test('the memory of a value is what PHP takes for it once it is read back', func
     $taken = memory_get_usage() - $before;
     unset($readBack);
 
-    expect(ItemSize::memory($value))->toBeGreaterThan((int) ($taken * 0.8))->toBeLessThan((int) ($taken * 1.1));
+    expect(ItemSize::memory($value))->toBeGreaterThan((int) ($taken * 0.9))->toBeLessThan((int) ($taken * 1.1));
 })->with([
     'small lists' => [array_fill(0, 9_900, [1])],
     'nested lists' => [array_fill(0, 60, nestedArray(400))],
     'lists of 9' => [array_fill(0, 2_000, range(1, 9))],
+    'lists that take a little more than a page' => [array_fill(0, 300, range(1, 65))],
     'empty lists' => [array_fill(0, 9_900, [])],
     'numbers' => [range(1, 9_900)],
     'numbers with a fraction' => [array_fill(0, 9_900, 1.5)],
     'letters' => [array_fill(0, 9_900, 'a')],
     'short strings' => [array_fill(0, 9_900, 'four')],
     'long strings' => [array_fill(0, 50, str_repeat('x', 1_000))],
+    'strings that take a little more than a page' => [array_fill(0, 50, str_repeat('x', 4_100))],
     'one long string' => [[str_repeat('x', 70_000)]],
     'objects with short keys' => [array_fill(0, 5_000, ['a' => 1])],
     'objects with long keys' => [array_fill(0, 2_000, ['first_name' => 'Ada', 'last_name' => 'Lovelace', 'is_active' => true])],

@@ -59,7 +59,7 @@ final class ItemSize
             $length = mb_strlen($value, '8bit');
 
             // PHP keeps one copy of each string of a single byte.
-            return $length < 2 ? 0 : intdiv($length + self::STRING_BYTES + 7, 8) * 8;
+            return $length < 2 ? 0 : self::allocated($length + self::STRING_BYTES);
         }
 
         if (! is_array($value) || $value === []) {
@@ -72,12 +72,28 @@ final class ItemSize
             $places *= 2;
         }
 
-        $bytes = self::ARRAY_BYTES + $places * self::ARRAY_PLACE_BYTES;
+        $bytes = self::ARRAY_BYTES + self::allocated($places * self::ARRAY_PLACE_BYTES);
 
         foreach ($value as $key => $element) {
             $bytes += (is_string($key) ? self::memory($key) : 0) + self::memory($element);
         }
 
         return $bytes;
+    }
+
+    /**
+     * What PHP's allocator hands out for $bytes: whole pages above 3 KB, and
+     * below that the next of its fixed sizes, which are 8 apart up to 64 and
+     * then four to each doubling.
+     */
+    private static function allocated(int $bytes): int
+    {
+        $step = match (true) {
+            $bytes > 3_072 => 4_096,
+            $bytes <= 64 => 8,
+            default => 2 ** ((int) log($bytes - 1, 2) - 2),
+        };
+
+        return intdiv($bytes + $step - 1, $step) * $step;
     }
 }
