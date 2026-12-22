@@ -231,7 +231,7 @@ class RanetraceServiceProvider extends ServiceProvider
         if (! $this->app['config']->has('logging.channels.ranetrace')) {
             $this->app['config']->set('logging.channels.ranetrace', [
                 'driver' => 'ranetrace',
-                'level' => config('ranetrace.logging.level', 'notice'),
+                'level' => LoggingConfig::level(),
             ]);
         }
     }

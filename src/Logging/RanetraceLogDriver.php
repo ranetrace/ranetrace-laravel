@@ -16,10 +16,8 @@ class RanetraceLogDriver
     {
         $logger = new Logger($config['channel'] ?? 'ranetrace');
 
-        // Fall back to the configured package level rather than 'debug' so the
-        // in-code default matches config/ranetrace.php.
         $logger->pushHandler(new RanetraceLogHandler(
-            $config['level'] ?? config('ranetrace.logging.level', 'notice'),
+            LoggingConfig::level($config['level'] ?? null),
             $config['bubble'] ?? true
         ));
 

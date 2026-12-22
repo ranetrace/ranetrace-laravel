@@ -12,6 +12,15 @@ namespace Ranetrace\Laravel\Logging;
  */
 final class LoggingConfig
 {
+    /**
+     * The minimum level of the `ranetrace` channel. A channel the host defined
+     * passes its own level, which wins unless it is blank.
+     */
+    public static function level(mixed $channelLevel = null): mixed
+    {
+        return self::filledOr($channelLevel, self::filledOr(config('ranetrace.logging.level'), 'notice'));
+    }
+
     public static function internalLevel(): mixed
     {
         return self::filledOr(config('ranetrace.internal_logging.level'), 'debug');
@@ -27,7 +36,7 @@ final class LoggingConfig
         return is_numeric($configured) ? (int) $configured : 14;
     }
 
-    private static function filledOr(mixed $configured, string $default): mixed
+    private static function filledOr(mixed $configured, mixed $default): mixed
     {
         return filled($configured) ? $configured : $default;
     }
