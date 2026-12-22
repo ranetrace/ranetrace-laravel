@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Analytics;
 
 use Illuminate\Http\Request;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\Core;
 
 class HumanProbabilityScorer
 {
@@ -274,12 +275,15 @@ class HumanProbabilityScorer
      * and memcached keep the key's TTL, the file store rewrites the payload
      * with its remaining seconds). A get-then-put would also lose counts to
      * concurrent requests.
+     *
+     * The key holds a salted hash of the address rather than the address,
+     * because the database store keeps an expired key until it is read again.
      */
     protected function scoreRequestFrequency(Request $request, int $score): int
     {
         $store = BatchConfig::cacheStore();
 
-        $cacheKey = 'ranetrace:request_frequency:'.$request->ip();
+        $cacheKey = 'ranetrace:request_frequency:'.Core::fingerprints()->hash((string) $request->ip());
         $window = now()->addMinute();
 
         if ($store->add($cacheKey, 1, $window)) {

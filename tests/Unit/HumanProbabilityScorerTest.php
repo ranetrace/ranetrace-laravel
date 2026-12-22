@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
+use Ranetrace\Laravel\Support\Core;
 
 test('it scores typical browser request as human', function (): void {
     $request = Illuminate\Http\Request::create('/', 'GET');
@@ -249,14 +250,15 @@ test('a counter that lost its expiry is given one back rather than counting fore
     // What an increment leaves behind when the window expired between the
     // add() and the increment(): the stores recreate the key with no expiry.
     $store = Illuminate\Support\Facades\Cache::store(config('ranetrace.batch.cache_driver'));
-    $store->forget('ranetrace:request_frequency:198.51.100.22');
-    $store->increment('ranetrace:request_frequency:198.51.100.22', 0);
+    $counter = 'ranetrace:request_frequency:'.Core::fingerprints()->hash('198.51.100.22');
+    $store->forget($counter);
+    $store->increment($counter, 0);
 
     tookFrequencyPenalty('198.51.100.22');
 
     $this->travel(61)->seconds();
 
-    expect($store->has('ranetrace:request_frequency:198.51.100.22'))->toBeFalse();
+    expect($store->has($counter))->toBeFalse();
 
     $this->travelBack();
 });

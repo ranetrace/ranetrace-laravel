@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -215,6 +217,28 @@ test('it throttles encoded variants of one path into a single bucket', function 
     // Lowercase hex is a third spelling of the same request.
     $this->withHeaders($headers)->get('/%74est-%70age')->assertStatus(200);
     Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+});
+
+test('no cache key of a visit holds the visitor\'s address, or a hash of it that can be made without the salt', function (): void {
+    Bus::fake();
+    $keys = [];
+    Event::listen(function (KeyWritten $event) use (&$keys): void {
+        $keys[] = $event->key;
+    });
+
+    visitFrom('203.0.113.7');
+
+    // The user agent hash and the path travel with the visit, so a key made
+    // from the address and those two alone could be matched by trying every
+    // IPv4 address.
+    $visit = Bus::dispatched(HandlePageVisitJob::class)->first()->getVisitData();
+    $unsalted = md5('203.0.113.7|'.$visit['user_agent_hash'].'|'.$visit['path']);
+    $prefixes = array_map(static fn (string $key): string => Str::beforeLast($key, ':'), $keys);
+
+    expect($prefixes)->toContain('ranetrace:request_frequency', 'ranetrace:visit')
+        ->and(implode("\n", $keys))
+        ->not->toContain('203.0.113.7')
+        ->not->toContain($unsalted);
 });
 
 test('it keeps throttling across a minute boundary within the throttle window', function (): void {

@@ -15,6 +15,7 @@ use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
+use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\VisitVerificationMark;
 
 /**
@@ -70,7 +71,7 @@ test('a page visit with an unset batch cache driver is throttled and scored in t
     ])->get('/')->assertOk();
 
     Bus::assertDispatched(HandlePageVisitJob::class);
-    expect(Cache::store('array')->get('ranetrace:request_frequency:127.0.0.1'))->toBe(1);
+    expect(Cache::store('array')->get('ranetrace:request_frequency:'.Core::fingerprints()->hash('127.0.0.1')))->toBe(1);
 })->with('unset batch values');
 
 test('a batch sent with an unset batch cache driver drains the buffer the dashboard reads', function (?string $unsetValue): void {

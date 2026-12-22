@@ -18,6 +18,7 @@ use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\HourlyWarning;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Symfony\Component\HttpFoundation\Response;
@@ -302,7 +303,10 @@ class TrackPageVisit
         // would count as one visit. One device reloading still sends the same user
         // agent, so a reload still counts once. The collector's salted hash is
         // reused rather than the raw header being hashed again here.
-        $cacheKey = 'ranetrace:visit:'.md5(
+        // The whole key is hashed with that salt as well: the other two parts
+        // travel with the visit, so an unsalted hash would give the address
+        // away to anyone trying every IPv4 address against it.
+        $cacheKey = 'ranetrace:visit:'.Core::fingerprints()->hash(
             $request->ip().'|'.
             $visitData['user_agent_hash'].'|'.
             $visitData['path']
