@@ -72,12 +72,7 @@ function switchesReadThroughConfig(string $source, array $switches): array
 test('every on/off setting of the config file is known, with its default and its environment variable', function (): void {
     $switches = switchesInTheConfigFile();
 
-    expect(array_column(array_map(
-        static fn (string $key, array $switch): array => [$key, $switch['default']],
-        array_keys(SwitchConfig::SWITCHES),
-        SwitchConfig::SWITCHES,
-    ), 1, 0))->toEqualCanonicalizing($switches)
-        ->and(array_keys(SwitchConfig::SWITCHES))->toEqualCanonicalizing(array_keys($switches));
+    expect(array_map(static fn (array $switch): bool => $switch['default'], SwitchConfig::SWITCHES))->toEqual($switches);
 
     foreach (SwitchConfig::SWITCHES as $key => ['variable' => $variable]) {
         $_SERVER[$variable] = 'marker';
