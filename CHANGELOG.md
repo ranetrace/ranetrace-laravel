@@ -37,6 +37,7 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 - **Background requests of a page no longer cost the next page view its visit.** A request that is refused for its headers no longer counts towards the request frequency of its address
 - **A `request_filter` that cannot be used is reported in the internal log, at most once an hour.** A class that does not exist was passed over in silence, and one that is not a `RequestFilter` wrote a line on every page view
 - **An event name that ends in a newline is refused**, as any other invalid name is
+- `ranetrace:test-logging` shows the log level in force when the setting is blank
 - `ranetrace:work`, `ranetrace:status` and the dashboard read each buffer once instead of twice
 
 ### Removed
