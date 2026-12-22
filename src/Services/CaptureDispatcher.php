@@ -39,7 +39,7 @@ final class CaptureDispatcher
         $job->beforeCommit();
 
         $connection = self::openTransactionConnection($job, $isQueued);
-        $isSettled = $connection === null;
+        $isSettled = false;
 
         // Before the dispatch, because a transaction in which a query failed
         // can refuse the write as well, as on Postgres.
