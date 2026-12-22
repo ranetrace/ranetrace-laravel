@@ -226,10 +226,12 @@ class Ranetrace
 
     /**
      * Whether the exception was thrown from inside this package or the shared
-     * core, i.e. it is one of Ranetrace's own operational failures rather than a
-     * host application error. The core's directory is asked of the core itself,
-     * because where Composer puts it is the host's to decide. Detection is by throw-site file only (getFile()), deliberately NOT
-     * by walking the stack trace: the analytics middleware sits in every web
+     * core, i.e. it is one of Ranetrace's own operational failures rather than
+     * a host application error. The core's directory is asked of the core
+     * itself, because where Composer puts it is the host's to decide.
+     *
+     * Detection is by throw-site file only (getFile()), deliberately NOT by
+     * walking the stack trace: the analytics middleware sits in every web
      * request's call stack, so a trace-based check would misclassify ordinary
      * host exceptions as internal and silently stop capturing them.
      */
