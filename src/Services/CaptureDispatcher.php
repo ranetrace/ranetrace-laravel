@@ -93,17 +93,8 @@ final class CaptureDispatcher
     private static function afterRollback(Connection $connection, Closure $callback): void
     {
         app('db.transactions')->callbackApplicableTransactions()
-            ->filter(fn (object $transaction): bool => $transaction->connection === $connection->getName() && self::takesRollbackCallbacks($transaction))
+            ->filter(fn (object $transaction): bool => $transaction->connection === $connection->getName())
             ->each(fn (object $transaction) => $transaction->addCallbackForRollback($callback));
-    }
-
-    /**
-     * Whether Laravel calls back after a rollback, which it does since 12.10.
-     * Before that, what a rollback undoes is lost.
-     */
-    private static function takesRollbackCallbacks(object $transaction): bool
-    {
-        return method_exists($transaction, 'addCallbackForRollback');
     }
 
     /**
