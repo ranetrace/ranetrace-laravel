@@ -58,7 +58,9 @@ test('an hours old heartbeat leaves the health badge healthy', function (): void
 });
 
 test('the pauses panel shows the time left in the units the status command uses', function (): void {
-    $this->freezeTime();
+    // A pause is stored without its fraction of a second, so frozen between two
+    // seconds it may read as one second less.
+    $this->freezeSecond();
     app(RanetracePauseManager::class)->setFeaturePause('errors', 2 * 3600 + 5 * 60, '429');
 
     expect($this->get('/ranetrace')->assertOk()->getContent())
