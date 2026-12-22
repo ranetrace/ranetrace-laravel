@@ -347,36 +347,34 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     {
         $this->returnBatchToBuffer($buffer);
 
-        if ($this->job instanceof SyncJob) {
-            $this->logError('Batch send paused, the queue connection runs jobs at once and cannot retry one later', [
-                'type' => $this->type,
-                'reason' => $reason,
-            ]);
-
-            $pauseManager->setFeaturePause($this->type, ResponsePolicy::PAUSE_SECONDS, $reason);
-
-            return;
-        }
-
-        $backoff = $this->backoff();
+        $canRetryLater = ! $this->job instanceof SyncJob;
 
         // attempts() is 1-based. While attempts remain, re-queue for the next
         // one; the delay mirrors the backoff() schedule (60/300/900s).
-        if ($this->attempts() < $this->tries) {
+        if ($canRetryLater && $this->attempts() < $this->tries) {
+            $backoff = $this->backoff();
+
             $this->release($backoff[$this->attempts() - 1] ?? (int) end($backoff));
 
             return;
         }
 
-        // Retry envelope exhausted. Pause the feature so the worker stops
-        // hammering a degraded endpoint. The items stay buffered and drain on a
-        // later run once the pause lifts. Return without throwing.
-        $this->logError('Batch send abandoned after exhausting retries', [
-            'type' => $this->type,
-            'reason' => $reason,
-            'attempts' => $this->attempts(),
-        ]);
+        if ($canRetryLater) {
+            $this->logError('Batch send abandoned after exhausting retries', [
+                'type' => $this->type,
+                'reason' => $reason,
+                'attempts' => $this->attempts(),
+            ]);
+        } else {
+            $this->logError('Batch send paused, the queue connection runs jobs at once and cannot retry one later', [
+                'type' => $this->type,
+                'reason' => $reason,
+            ]);
+        }
 
+        // Pause the feature so the worker stops hammering a degraded endpoint.
+        // The items stay buffered and drain on a later run once the pause
+        // lifts. Return without throwing.
         $pauseManager->setFeaturePause($this->type, ResponsePolicy::PAUSE_SECONDS, $reason);
     }
 

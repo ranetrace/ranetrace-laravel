@@ -174,7 +174,9 @@ test('a batch that exhausts every retry is kept through the pause and sent exact
     expect($deliveries['attempted'])->toBe(['first' => 4, 'second' => 4])
         ->and($deliveries['accepted'])->toBe([])
         ->and($buffer->count('events'))->toBe(2)
+        ->and($pauseManager->getFeaturePause('events')['reason'])->toBe('500')
         ->and($pauseManager->isFeaturePaused('events'))->toBeTrue()
+        ->and(internalLogText())->toContain('Batch send abandoned after exhausting retries')
         ->and(queuedJobCount())->toBe(0);
 
     // While paused, a work run sends nothing.

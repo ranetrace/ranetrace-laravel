@@ -482,7 +482,8 @@ test('on a connection that runs jobs at once, a failed batch pauses the type at 
 
     SendBatchToRanetraceJob::dispatch('events');
 
-    expect(Carbon::parse($pauseManager->getFeaturePause('events')['paused_until'])->timestamp - now()->timestamp)->toBe(900);
+    expect(Carbon::parse($pauseManager->getFeaturePause('events')['paused_until'])->timestamp - now()->timestamp)->toBe(900)
+        ->and(internalLogText())->toContain('Batch send paused, the queue connection runs jobs at once and cannot retry one later');
 
     $this->travel(901)->seconds();
     SendBatchToRanetraceJob::dispatch('events');
