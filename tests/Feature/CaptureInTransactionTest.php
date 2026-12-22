@@ -41,7 +41,7 @@ function captureErrorAndLog(string $message = 'inside'): void
  */
 function arrivedErrorsAndLogs(): array
 {
-    while (Queue::connection()->totalSize() > 0) {
+    while (Queue::connection()->size() > 0) {
         app('queue.worker')->runNextJob(config('queue.default'), 'default', new WorkerOptions(sleep: 0));
     }
 

@@ -138,14 +138,16 @@ final class CaptureDispatcher
      */
     private static function writtenConnection(HandleErrorJob|HandleLogJob $job, bool $isQueued): ?Connection
     {
-        $queue = $isQueued ? self::firstQueue(Queue::connection(BatchConfig::jobConnectionName($job))) : null;
+        if ($isQueued) {
+            $queue = self::firstQueue(Queue::connection(BatchConfig::jobConnectionName($job)));
 
-        if ($queue instanceof DatabaseQueue) {
-            return $queue->getDatabase();
-        }
+            if ($queue instanceof DatabaseQueue) {
+                return $queue->getDatabase();
+            }
 
-        if ($isQueued && ($queue === null || $queue::class !== SyncQueue::class)) {
-            return null;
+            if ($queue::class !== SyncQueue::class) {
+                return null;
+            }
         }
 
         $store = BatchConfig::cacheStore()->getStore();

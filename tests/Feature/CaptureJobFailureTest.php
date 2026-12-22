@@ -53,7 +53,7 @@ beforeEach(function (): void {
  */
 function drainQueue(ArrayObject $queued, int $passes = 40): array
 {
-    for ($pass = 0; $pass < $passes && Queue::connection('database')->totalSize() > 0; $pass++) {
+    for ($pass = 0; $pass < $passes && Queue::connection('database')->size() > 0; $pass++) {
         app('queue.worker')->runNextJob('database', 'default', new WorkerOptions(sleep: 0));
         test()->travel(1)->minutes();
     }
@@ -82,7 +82,7 @@ test('without a locks table a reported error queues one job, not a job per failu
     report(new RuntimeException('the application broke'));
 
     expect(drainQueue($queued))->toBe([HandleErrorJob::class => 1])
-        ->and(Queue::connection('database')->totalSize())->toBe(0);
+        ->and(Queue::connection('database')->size())->toBe(0);
 });
 
 test('without a locks table a log line queues one job, not a job per failure', function (): void {
@@ -93,7 +93,7 @@ test('without a locks table a log line queues one job, not a job per failure', f
     Log::error('the application logged');
 
     expect(drainQueue($queued))->toBe([HandleLogJob::class => 1])
-        ->and(Queue::connection('database')->totalSize())->toBe(0);
+        ->and(Queue::connection('database')->size())->toBe(0);
 });
 
 test('a capture job of any type that fails is not captured, as an error or as a log', function (string $jobClass, array $data): void {
