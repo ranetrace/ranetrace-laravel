@@ -75,7 +75,7 @@ A page that is hidden when the beacon is due (a background tab, a prerender) is 
 
 ## Data center addresses
 
-Headless browsers that run in cloud data centers send real browser headers, run JavaScript and can pass the beacon too. What gives them away is the network they come from, so a visit whose IP address is inside a listed data center range is not captured. It is the last filter a request meets, after the header validation, and it is on by default.
+Headless browsers that run in cloud data centers send real browser headers, run JavaScript and can pass the beacon too. What gives them away is the network they come from, so a visit whose IP address is inside a listed data center range is not captured. It is the last filter a request meets, after the minimum score, and it is on by default.
 
 The list is made by Ranetrace from the networks of large cloud providers. `ranetrace:work` downloads it once a day in a queued job on the batch queue, so it needs what the package already needs: the scheduler running `ranetrace:work` and a queue worker taking its jobs. A download that fails leaves the list in place and is tried again an hour later. The downloaded list goes into Ranetrace's cache store (`RANETRACE_BATCH_CACHE_DRIVER`), which the worker and the web servers must share. Each machine searches its own copy, a file at `storage/framework/cache/ranetrace-data-center-ranges.bin`, without loading it, and checks the cache store for a newer version when that file is more than ten minutes old, so at most one page view in ten minutes on each machine reads the cache store: the version, and the list itself only when it changed. Until the first download reaches a machine, its copy is the snapshot that ships with the package. A machine that cannot write that file searches the snapshot in the package and writes a warning to the internal log once an hour. The visitor's IP address is checked against the list inside the application and is not sent: only the list comes down.
 
@@ -168,9 +168,9 @@ The middleware uses a multi-layer bot detection system:
 2. **Extra bot patterns**: additional bots not caught by CrawlerDetect (ChatGPT, Claude, social media crawlers, SEO bots, headless browsers)
 3. **Suspicious user agent patterns**: filters curl, wget, python-requests, etc.
 4. **Client hint consistency check**: a user agent claiming Chrome or Edge 100 or newer while sending none of the `Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-Dest` or `Sec-CH-UA` headers every real Chromium build emits is rejected as a spoofed HTTP client. Set `RANETRACE_WEBSITE_ANALYTICS_REQUIRE_CLIENT_HINTS=false` to switch the check off, or `RANETRACE_WEBSITE_ANALYTICS_MODERN_BROWSER_MIN_VERSION` (default 100) to move the version floor. Older Chromium builds and non-Chromium browsers are never touched by it
-5. **Human probability scoring**: analyzes HTTP headers and patterns to score request likelihood of being human (a `Sec-CH-UA` header adds to that score)
-6. **Minimum score threshold**: a request scoring below `RANETRACE_WEBSITE_ANALYTICS_MIN_HUMAN_SCORE` (default 70) is not captured. Lower it towards 50 if legitimate visitors on uncommon browsers or behind header-stripping proxies go missing
-7. **Header validation**: requires `Accept-Language` and meaningful `Accept` headers
+5. **Header validation**: requires `Accept-Language` and meaningful `Accept` headers
+6. **Human probability scoring**: analyzes HTTP headers and patterns to score request likelihood of being human (a `Sec-CH-UA` header adds to that score)
+7. **Minimum score threshold**: a request scoring below `RANETRACE_WEBSITE_ANALYTICS_MIN_HUMAN_SCORE` (default 70) is not captured. Lower it towards 50 if legitimate visitors on uncommon browsers or behind header-stripping proxies go missing
 8. **Data center addresses** (on by default): a request from an IP address in a cloud data center range on Ranetrace's list is not captured. See *Data center addresses* above
 9. **Human-verification beacon** (opt-in, off by default): the layers above read what a request claims about itself; the beacon asks a real browser to answer. See *Human-verification beacon* above
 

@@ -397,6 +397,26 @@ test('it filters requests with generic Accept header', function (): void {
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
+test('a request the header checks refuse does not count towards the request frequency of its address', function (string $header, string $value): void {
+    Bus::fake();
+
+    // Enough to put the frequency penalty on the page view after them, which
+    // would take it under the minimum score.
+    for ($request = 1; $request <= 12; $request++) {
+        visitFrom('203.0.113.7', [$header => $value]);
+    }
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
+})->with([
+    'a generic Accept header, as a background fetch sends' => ['Accept', '*/*'],
+    'no Accept header' => ['Accept', ''],
+    'no Accept-Language header' => ['Accept-Language', ''],
+]);
+
 test('it tracks requests with proper browser headers', function (): void {
     Bus::fake();
 
@@ -1003,13 +1023,20 @@ test('a visit checked against the data center list carries the address in no fie
 
 test('the data center list is not read for a request an earlier filter already dropped', function (): void {
     Bus::fake();
-    config(['ranetrace.website_analytics.min_human_score' => 0]);
     DataCenterRanges::store(dataCenterRangeList(['203.0.113.0/24']));
 
-    // A generic Accept header is what the filter right before the data center check drops.
+    config(['ranetrace.website_analytics.min_human_score' => 0]);
     visitFrom('203.0.113.10', ['Accept' => '*/*']);
 
     expect(is_file(localDataCenterCopyPath()))->toBeFalse();
+
+    // The minimum score is the filter right before the data center check.
+    config(['ranetrace.website_analytics.min_human_score' => 101]);
+    visitFrom('203.0.113.10');
+
+    expect(is_file(localDataCenterCopyPath()))->toBeFalse();
+
+    config(['ranetrace.website_analytics.min_human_score' => 0]);
 
     visitFrom('203.0.113.10');
 

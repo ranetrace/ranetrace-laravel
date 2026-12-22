@@ -255,9 +255,10 @@ class HumanProbabilityScorer
     }
 
     /**
-     * Score based on request frequency: more than 10 earlier requests from
-     * the same IP inside one fixed one-minute window, which puts the penalty
-     * on the 12th request of a window and every one after it.
+     * Score based on request frequency: more than 10 earlier scored requests
+     * from the same IP inside one fixed one-minute window, which puts the
+     * penalty on the 12th request of a window and every one after it. A
+     * request the middleware refuses before scoring does not count.
      *
      * The window is fixed from its first request, not sliding. A counter given
      * a fresh one-minute expiry on every request only resets after a full

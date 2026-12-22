@@ -254,21 +254,23 @@ class TrackPageVisit
             return;
         }
 
-        $humanScore = HumanProbabilityScorer::score($request);
-
-        $minHumanScore = (int) config('ranetrace.website_analytics.min_human_score', 70);
-        if ($humanScore['score'] < $minHumanScore) {
-            return;
-        }
-
         // Real browsers almost always send Accept-Language; bots often
-        // send "*/*" or empty Accept headers.
+        // send "*/*" or empty Accept headers. Checked before scoring, which counts
+        // the request towards the frequency penalty of its address: a page's own
+        // background requests would otherwise cost the next page view its visit.
         if (! $request->header('Accept-Language')) {
             return;
         }
 
         $acceptHeader = $request->header('Accept');
         if (! $acceptHeader || $acceptHeader === '*/*') {
+            return;
+        }
+
+        $humanScore = HumanProbabilityScorer::score($request);
+
+        $minHumanScore = (int) config('ranetrace.website_analytics.min_human_score', 70);
+        if ($humanScore['score'] < $minHumanScore) {
             return;
         }
 
