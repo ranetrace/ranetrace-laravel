@@ -150,6 +150,41 @@ test('a capture job that cannot go back on the queue either is not captured', fu
         ->and($queued->getArrayCopy())->toBe([]);
 });
 
+test('what the application captures when one of these jobs fails is not captured', function (string $kind, int $attempts): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    $captures = 0;
+    Queue::failing(function () use ($kind, &$captures): void {
+        $captures++;
+
+        match ($kind) {
+            'log line' => Log::error('A job failed'),
+            'error' => report(new RuntimeException('A job failed')),
+            'event' => Ranetrace::trackEvent('job_failed'),
+        };
+    });
+    $queued = recordQueuedJobs();
+    HandleErrorJob::dispatch(['message' => 'boom']);
+    DB::table('jobs')->update(['attempts' => $attempts]);
+
+    expect(drainQueue($queued))->toBe([HandleErrorJob::class => 1])
+        ->and($captures)->toBe(1);
+})->with(['log line', 'error', 'event'])->with([
+    'after its last attempt' => 0,
+    'because it was attempted too often' => 3,
+]);
+
+test('what the application captures when a job of its own fails is captured', function (): void {
+    DatabaseTables::useCacheStore();
+    Queue::failing(fn () => Ranetrace::trackEvent('job_failed'));
+    $queued = recordQueuedJobs();
+
+    dispatch(function (): never {
+        throw new RuntimeException('the application\'s job broke');
+    });
+
+    expect(drainQueue($queued))->toMatchArray([HandleEventJob::class => 1]);
+});
+
 test('a job of the application that fails is still captured, as an error and as a log', function (): void {
     DatabaseTables::useCacheStore();
     $queued = recordQueuedJobs();

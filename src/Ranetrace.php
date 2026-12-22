@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel;
 
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Http\Request;
 use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Carbon;
@@ -93,6 +94,29 @@ class Ranetrace
         );
     }
 
+    /**
+     * Whether one of the package's own queued jobs is running, or being failed
+     * by the worker, at this moment. The application's code runs in there too,
+     * in its listeners for a failed job, a query or a cache write. What such a
+     * listener logs, reports or tracks is about this package's work, and its
+     * capture would queue the next job for it to listen to.
+     *
+     * A job the worker gives up on before it starts has no frame of its own.
+     * There the queue's job object is in the stack.
+     *
+     * @internal Shared with the log handler.
+     */
+    public static function isOwnJobRunning(): bool
+    {
+        $jobNamespace = __NAMESPACE__.'\\Jobs\\';
+
+        return array_any(
+            debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS),
+            fn (array $frame): bool => str_starts_with($frame['class'] ?? '', $jobNamespace)
+                || (($frame['object'] ?? null) instanceof Job && str_starts_with((string) $frame['object']->resolveName(), $jobNamespace)),
+        );
+    }
+
     public function report(Throwable $exception): void
     {
         if (! self::isCaptureEnabled('errors')) {
@@ -104,7 +128,7 @@ class Ranetrace
         // EVERY job exception through that handler, so without this guard a
         // transport failure or internal bug in the package would be reported as
         // one of the customer's application errors and loop back into Ranetrace.
-        if ($this->isInternalException($exception) || self::isOwnJobFailure($exception)) {
+        if ($this->isInternalException($exception) || self::isOwnJobFailure($exception) || self::isOwnJobRunning()) {
             return;
         }
 
@@ -130,7 +154,7 @@ class Ranetrace
         // throw in production. RanetraceEvents::custom() checks at the same point.
         EventTracker::ensureValidEventName($eventName);
 
-        if (! self::isCaptureEnabled('events')) {
+        if (! self::isCaptureEnabled('events') || self::isOwnJobRunning()) {
             return;
         }
 
