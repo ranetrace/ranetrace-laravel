@@ -86,6 +86,7 @@ While website analytics captures and `website_analytics.bot_detection.exclude_da
     // store (redis, memcached, or database), never `array` (per-process).
     'cache_driver' => env('RANETRACE_BATCH_CACHE_DRIVER', env('CACHE_STORE', env('CACHE_DRIVER', 'file'))),
     'max_buffer_size' => env('RANETRACE_BATCH_MAX_BUFFER_SIZE', 5000),
+    'lock_wait' => env('RANETRACE_BATCH_LOCK_WAIT', 1),
 ],
 ```
 
@@ -94,6 +95,7 @@ While website analytics captures and `website_analytics.bot_detection.exclude_da
 | `RANETRACE_BATCH_QUEUE_NAME` | Queue name for batch jobs | unset: the connection's default queue |
 | `RANETRACE_BATCH_CACHE_DRIVER` | Cache store for the buffer (use a shared, lock-capable store in production) | app cache store (`CACHE_STORE` → `file`) |
 | `RANETRACE_BATCH_MAX_BUFFER_SIZE` | Max items per feature buffer before oldest are dropped | `5000` |
+| `RANETRACE_BATCH_LOCK_WAIT` | Seconds a capture waits for another process that is writing the same buffer. `0` tries once | `1` |
 
 ## Monitoring
 

@@ -128,6 +128,17 @@ Other clients (claude.ai, ChatGPT, Codex, Cursor, VS Code, Gemini CLI) are in [M
 
 The package also serves a read-only diagnostics page at `/ranetrace`: configuration checks, buffers, pauses, failed jobs, a tail of the internal log and the routes the package registered. It makes no outbound calls and stays registered while `RANETRACE_ENABLED` is false, so you can open it to see why nothing is captured. Like Horizon and Pulse, it opens only in the `local` environment until you define the `viewRanetrace` gate. [Diagnostics dashboard](https://ranetrace.com/docs/diagnostics-dashboard) shows the gate and the variables that change its path, domain and refresh.
 
+To choose the configuration checks yourself, list them under `dashboard.checks` in the published `config/ranetrace.php`. The list replaces the default one, so start from it. A check of your own implements `Ranetrace\Laravel\Dashboard\Checks\Check`:
+
+```php
+use Ranetrace\Laravel\Dashboard\DashboardData;
+
+'dashboard' => [
+    // ...
+    'checks' => [...DashboardData::DEFAULT_CHECKS, App\Monitoring\DiskSpaceCheck::class],
+],
+```
+
 ## Requirements
 
 - PHP 8.4 or newer. PHP 8.6 is supported on Laravel 13 only, since Laravel 12 did not receive the PHP 8.6 fixes.
