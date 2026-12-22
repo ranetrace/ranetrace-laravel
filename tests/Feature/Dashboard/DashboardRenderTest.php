@@ -51,10 +51,18 @@ test('an hours old heartbeat leaves the health badge healthy', function (): void
     recordHeartbeatSecondsAgo(5 * 3600);
 
     expect($this->get('/ranetrace')->assertOk()->getContent())
-        ->toContain('<span>Last heartbeat <b>300m 0s ago</b></span>')
+        ->toContain('<span>Last heartbeat <b>5h 0m ago</b></span>')
         ->toContain('rt-badge rt-badge--ok')
         ->toContain('Healthy')
         ->not->toContain('Issues detected');
+});
+
+test('the pauses panel shows the time left in the units the status command uses', function (): void {
+    $this->freezeTime();
+    app(RanetracePauseManager::class)->setFeaturePause('errors', 2 * 3600 + 5 * 60, '429');
+
+    expect($this->get('/ranetrace')->assertOk()->getContent())
+        ->toContain('<span class="rt-kv__val">2h 5m</span>');
 });
 
 test('the checks panel renders remediation text for a failing check', function (): void {

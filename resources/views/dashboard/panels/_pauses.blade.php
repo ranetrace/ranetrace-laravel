@@ -12,12 +12,10 @@
 
     $describe = function (?array $pause) use ($reasons): array {
         $reason = (string) ($pause['reason'] ?? '');
-        $secs = (int) ($pause['time_remaining_seconds'] ?? 0);
-        $remaining = $secs <= 0 ? 'expired' : ($secs >= 60 ? floor($secs / 60).'m '.($secs % 60).'s' : $secs.'s');
 
         return [
             'label' => $reasons[$reason] ?? ($reason !== '' ? "Reason {$reason}" : 'Paused'),
-            'remaining' => $remaining,
+            'remaining' => \Ranetrace\Laravel\Dashboard\DashboardData::formatDuration((int) ($pause['time_remaining_seconds'] ?? 0)),
         ];
     };
 @endphp

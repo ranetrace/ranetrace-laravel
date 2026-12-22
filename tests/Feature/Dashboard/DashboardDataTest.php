@@ -386,3 +386,21 @@ test('overdue items with a batch sent inside the drain window leave the installa
 
     expect(app(DashboardData::class)->collectStatus()['healthy'])->toBeTrue();
 });
+
+test('a duration is printed in its two largest units', function (int $seconds, string $expected): void {
+    expect(DashboardData::formatDuration($seconds))->toBe($expected);
+})->with([
+    [-5, 'expired'],
+    [0, 'expired'],
+    [45, '45s'],
+    [59, '59s'],
+    [60, '1m 0s'],
+    [125, '2m 5s'],
+    [3_599, '59m 59s'],
+    [3_600, '1h 0m'],
+    [5 * 3_600 + 59, '5h 0m'],
+    [86_399, '23h 59m'],
+    [86_400, '1d 0h'],
+    [2 * 86_400 + 3 * 3_600 + 1_800, '2d 3h'],
+    [400 * 86_400, '400d 0h'],
+]);

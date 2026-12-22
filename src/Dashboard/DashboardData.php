@@ -104,8 +104,9 @@ class DashboardData
     ) {}
 
     /**
-     * A span of seconds as the diagnostics print it, such as "2m 5s", or
-     * "expired" for none left.
+     * A span of seconds as the diagnostics print it, in its two largest
+     * units, such as "45s", "2m 5s", "5h 0m" or "2d 3h", or "expired" for none
+     * left.
      */
     public static function formatDuration(int $seconds): string
     {
@@ -113,14 +114,16 @@ class DashboardData
             return 'expired';
         }
 
-        $minutes = floor($seconds / 60);
-        $remainingSeconds = $seconds % 60;
+        $minutes = intdiv($seconds, 60);
+        $hours = intdiv($minutes, 60);
+        $days = intdiv($hours, 24);
 
-        if ($minutes > 0) {
-            return "{$minutes}m {$remainingSeconds}s";
-        }
-
-        return "{$seconds}s";
+        return match (true) {
+            $days > 0 => sprintf('%dd %dh', $days, $hours % 24),
+            $hours > 0 => sprintf('%dh %dm', $hours, $minutes % 60),
+            $minutes > 0 => sprintf('%dm %ds', $minutes, $seconds % 60),
+            default => "{$seconds}s",
+        };
     }
 
     /**
