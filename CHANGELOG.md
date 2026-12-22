@@ -11,6 +11,7 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 ### Added
 - **`ranetrace:work` deletes Ranetrace's own expired rows from a `database` cache store.** Laravel deletes such a row only when its key is read again, and some keys never are, such as one per page view for the analytics beacon
 - **`ranetrace:status` names an on/off setting that holds another word than true or false.** In `--json` it is `config.switch_warnings`, a list that is empty when there is none. The dashboard names it too
+- **`ranetrace:status` names the buffers that are full and drop their oldest items.** In `--json`, `buffers.bytes` is the size of each buffer and `buffers.overflowing` lists the full ones
 
 ### Changed
 - **Breaking: an on/off setting is on only for `true` or `1`.** `RANETRACE_LOGGING_ENABLED=off` switched logging on, because every word but `false` counted as true. `true`, `false`, `1` and `0` are read as what they say, in any case, and every other word is off, `on` and `yes` included, also for a setting that is on by default. `RANETRACE_ENABLED=on` stops all capture. `ranetrace:work` names the setting and the word in the internal log, at most once an hour
@@ -24,6 +25,8 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ### Fixed
 - **Errors and log lines captured in a database transaction that rolls back arrive.** They were lost with the `database` queue, whose job row was rolled back too, and with a queue that has `after_commit`. Events still follow the transaction
+- **An error or log line captured in a database transaction no longer overwrites the buffer with old data.** With the buffer in the application's own database and capture that is not queued, items that were already sent could come back, and those of other processes could be lost. It is now written when the transaction has ended. A transaction holds as much as a buffer does, and the oldest are dropped first
+- **A long transaction with thousands of log lines no longer runs out of memory.** With the `database` queue, Ranetrace keeps at most `RANETRACE_BATCH_MAX_BUFFER_SIZE` items or 6 MB of errors, and as much of log lines, to queue again after a rollback
 - **A capture job that fails no longer queues new capture jobs.** Without a `cache_locks` table, for example, the worker reported each failure to the application's exception handler and log, and Ranetrace queued a new job for each report. The job now tries three times and then fails without being reported
 - **Listeners of your own no longer make Ranetrace feed itself.** A `Queue::failing()`, query or cache listener that logs, reports or tracks an event did so for Ranetrace's own jobs too, and each of those queued the next job. While one of its jobs runs, Ranetrace captures nothing
 - **Pages opened through Livewire's `wire:navigate` are counted as visits.** A page loaded ahead on press or hover counts too
@@ -32,6 +35,10 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 - **A blank `RANETRACE_BATCH_LOCK_WAIT` means the default of 1 second.** It counted as 0, so a capture did not wait at all for a buffer another process was writing. `0` still means not waiting
 - **`ranetrace:status` no longer says that nothing is sent while `RANETRACE_ENABLED` is false.** Nothing new is captured, but items already buffered are still sent. The Reporting section and the dashboard say so too
 - **The test commands show the timeout that is really used.** A blank or zero timeout was printed as it was, while requests get 10 seconds
+- **`ranetrace:status` and the dashboard no longer call a buffer healthy when it is near its 6 MB or drops items.** They looked at the number of items only
+- **The advice in `ranetrace:status` looks only at the schedule lines that run in this environment**, and says so when there is none
+- **`Ranetrace::report()` and `Ranetrace::trackEvent()` no longer throw in a queue job whose body is no Laravel payload**
+- **A failed save no longer writes megabytes to the internal log.** Each value is cut at 1,000 characters
 - **`ranetrace:test-logging` shows the level of a `ranetrace` channel you defined in `config/logging.php`.** It showed `RANETRACE_LOGGING_LEVEL`
 
 ### Removed
