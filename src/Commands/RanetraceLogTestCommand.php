@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
+use Ranetrace\Laravel\Logging\LoggingConfig;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
 
@@ -112,7 +113,7 @@ class RanetraceLogTestCommand extends Command
             [
                 ['Queue enabled', config('ranetrace.logging.queue', true) ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.logging')],
-                ['Minimum level', config('ranetrace.logging.level', 'notice')],
+                ['Minimum level', LoggingConfig::level()],
                 ['Excluded channels', implode(', ', config('ranetrace.logging.excluded_channels', [])) ?: '(none)'],
             ]
         );
