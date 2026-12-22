@@ -173,6 +173,24 @@ test('what the application captures when one of these jobs fails is not captured
     'because it was attempted too often' => 3,
 ]);
 
+test('a query listener that logs every query does not log the queries of these jobs', function (): void {
+    DatabaseTables::useCacheStore();
+    HandleErrorJob::dispatch(['message' => 'boom']);
+    $queries = 0;
+    DB::listen(function () use (&$queries): void {
+        $queries++;
+        Log::error('A query ran');
+    });
+    $queued = recordQueuedJobs();
+
+    app('queue.worker')->runNextJob('database', 'default', new WorkerOptions(sleep: 0));
+    $queuedByJob = count(array_filter($queued->getArrayCopy(), fn (string $class): bool => $class === HandleErrorJob::class));
+
+    expect($queries)->toBeGreaterThan(0)
+        ->and($queuedByJob)->toBe(0)
+        ->and(onlyBufferedItem('errors'))->toBe(['message' => 'boom']);
+});
+
 test('what the application captures when a job of its own fails is captured', function (): void {
     DatabaseTables::useCacheStore();
     Queue::failing(fn () => Ranetrace::trackEvent('job_failed'));
