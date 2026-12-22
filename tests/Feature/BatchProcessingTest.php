@@ -13,10 +13,8 @@ use Ranetrace\Laravel\Services\RanetracePauseManager;
 
 beforeEach(function (): void {
     Config::set('ranetrace.key', 'test-api-key');
-    Config::set('ranetrace.batch.size', 100);
 
     Queue::fake();
-    Http::fake();
 });
 
 test('events are added to buffer', function (): void {
@@ -32,8 +30,6 @@ test('events are added to buffer', function (): void {
 });
 
 test('events are added to buffer without auto-dispatch', function (): void {
-    Config::set('ranetrace.batch.events.size', 2);
-
     $buffer = app(RanetraceBatchBuffer::class);
 
     // Add first item
@@ -156,8 +152,6 @@ test('empty buffer does not make api calls', function (): void {
 });
 
 test('a failed batch re-buffers items and retries WITHOUT throwing into the host app', function (): void {
-    // Override the Http fake from beforeEach with a failing response
-    Http::swap(new Illuminate\Http\Client\Factory);
     Http::fake([
         '*' => Http::response([
             'success' => false,
@@ -189,7 +183,6 @@ test('a failed batch re-buffers items and retries WITHOUT throwing into the host
 });
 
 test('a transient failure that exhausts every retry gives up by pausing the feature, still WITHOUT throwing', function (): void {
-    Http::swap(new Illuminate\Http\Client\Factory);
     Http::fake([
         '*' => Http::response(['message' => 'Server error'], 500),
     ]);

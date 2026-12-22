@@ -40,8 +40,6 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
-        <env name="APP_KEY" value="base64:TEST_KEY_FOR_TESTING_PURPOSES_ONLY="/>
-        <env name="RANETRACE_KEY" value="test-api-key-12345"/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <!-- Testbench's own default, pinned: a .env in its skeleton (vendor/orchestra/testbench-core/laravel), which a workbench command leaves behind, would otherwise pick the queue for the suite on that machine only. -->
