@@ -93,12 +93,6 @@ final class LoggingConfig
 
         $name = is_string($configured) ? mb_strtolower($configured, 'UTF-8') : null;
 
-        foreach (Level::cases() as $level) {
-            if ($level->toPsrLogLevel() === $name) {
-                return $name;
-            }
-        }
-
-        return null;
+        return array_find(Level::cases(), fn (Level $level): bool => $level->toPsrLogLevel() === $name)?->toPsrLogLevel();
     }
 }
