@@ -9,6 +9,7 @@ use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Ranetrace;
+use Ranetrace\Laravel\Services\ExpiredCacheRows;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
@@ -111,6 +112,7 @@ class RanetraceWorkCommand extends Command
 
         $this->dispatchHeartbeat();
         $this->dispatchDataCenterRangesRefresh();
+        $this->deleteExpiredCacheRows();
 
         return self::SUCCESS;
     }
@@ -181,6 +183,21 @@ class RanetraceWorkCommand extends Command
             $this->info('Dispatched data center range refresh job.');
         } catch (Throwable $e) {
             InternalLogger::warning('Data center range refresh job could not be dispatched', [
+                'exception' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Like the heartbeat, it never changes the exit code. A claim is kept when
+     * the delete throws, so the warning is written once per claim.
+     */
+    protected function deleteExpiredCacheRows(): void
+    {
+        try {
+            app(ExpiredCacheRows::class)->delete();
+        } catch (Throwable $e) {
+            InternalLogger::warning('Expired cache rows could not be deleted', [
                 'exception' => $e->getMessage(),
             ]);
         }
