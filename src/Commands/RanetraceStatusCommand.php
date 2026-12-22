@@ -51,7 +51,7 @@ class RanetraceStatusCommand extends Command
             return self::SUCCESS;
         }
 
-        $this->displayStatus($status, $workerSchedule->isConditional());
+        $this->displayStatus($status, $workerSchedule);
 
         return self::SUCCESS;
     }
@@ -60,9 +60,8 @@ class RanetraceStatusCommand extends Command
      * Display formatted status output.
      *
      * @param  array<string, mixed>  $status
-     * @param  bool  $isConditional  What {@see WorkerSchedule::isConditional()} answers.
      */
-    protected function displayStatus(array $status, bool $isConditional): void
+    protected function displayStatus(array $status, WorkerSchedule $workerSchedule): void
     {
         // Header
         $this->newLine();
@@ -186,7 +185,7 @@ class RanetraceStatusCommand extends Command
         if (! empty($status['drain']['stalled'])) {
             $this->warn('! No recent batch drain for: '.implode(', ', $status['drain']['stalled']));
             $this->line('  Buffered items are not being sent to Ranetrace.');
-            $this->line('  '.$this->stalledDrainCause($status['schedule'], $isConditional));
+            $this->line('  '.$this->stalledDrainCause($status['schedule'], $workerSchedule));
             $this->newLine();
         }
 
@@ -241,7 +240,7 @@ class RanetraceStatusCommand extends Command
                 $isAnsweredByDrainLine = ! empty($status['drain']['stalled'])
                     || array_diff($nearCapacity, $status['drain']['paused_stalled']) === [];
 
-                $advice = $this->nearCapacityAdvice($status['schedule'], $isConditional, $isAnsweredByDrainLine);
+                $advice = $this->nearCapacityAdvice($status['schedule'], $workerSchedule, $isAnsweredByDrainLine);
                 if ($advice !== null) {
                     $this->line('• '.$advice);
                 }
@@ -250,7 +249,7 @@ class RanetraceStatusCommand extends Command
             if (! empty($status['drain']['stalled'])) {
                 $this->line('• No recent drain for: '.implode(', ', $status['drain']['stalled']));
 
-                $advice = $this->stalledDrainAdvice($status['schedule'], $isConditional);
+                $advice = $this->stalledDrainAdvice($status['schedule'], $workerSchedule);
                 if ($advice !== null) {
                     $this->line('• '.$advice);
                 }
@@ -416,7 +415,7 @@ class RanetraceStatusCommand extends Command
      *
      * @param  ScheduleAnswer|null  $schedule
      */
-    protected function stalledDrainCause(?array $schedule, bool $isConditional): string
+    protected function stalledDrainCause(?array $schedule, WorkerSchedule $workerSchedule): string
     {
         if ($schedule === null) {
             return 'Is the <fg=cyan>ranetrace:work</> command scheduled (every minute)?';
@@ -426,11 +425,15 @@ class RanetraceStatusCommand extends Command
             return '<fg=cyan>ranetrace:work</> was not found in the schedule (see Schedule below).';
         }
 
+        if ($workerSchedule->blockedBy() === WorkerSchedule::BLOCKED_BY_ENVIRONMENT) {
+            return $this->otherEnvironmentsOnly('<fg=cyan>ranetrace:work</>').'.';
+        }
+
         if (in_array(WorkerSchedule::WARNING_LOCK_STUCK, $schedule['warnings'], true)) {
             return '<fg=cyan>ranetrace:work</> is scheduled, and its overlap lock looks stuck (see Schedule below).';
         }
 
-        if ($isConditional) {
+        if ($workerSchedule->isConditional()) {
             return '<fg=cyan>ranetrace:work</> is scheduled, but a condition on its schedule line may hold it back. If the condition lets it run now, check '.self::CRON_AND_QUEUE_WORKER.'.';
         }
 
@@ -443,10 +446,14 @@ class RanetraceStatusCommand extends Command
      *
      * @param  ScheduleAnswer|null  $schedule
      */
-    protected function stalledDrainAdvice(?array $schedule, bool $isConditional): ?string
+    protected function stalledDrainAdvice(?array $schedule, WorkerSchedule $workerSchedule): ?string
     {
         if ($schedule === null) {
             return 'Ensure ranetrace:work is scheduled every minute (see documentation)';
+        }
+
+        if ($workerSchedule->blockedBy() === WorkerSchedule::BLOCKED_BY_ENVIRONMENT) {
+            return $this->otherEnvironmentsOnly('ranetrace:work');
         }
 
         $warnings = $schedule['warnings'];
@@ -459,7 +466,7 @@ class RanetraceStatusCommand extends Command
             return 'Check that ranetrace:work runs every minute and that a queue worker processes the batch jobs';
         }
 
-        if ($isConditional) {
+        if ($workerSchedule->isConditional()) {
             return 'A condition on the schedule line of ranetrace:work may hold it back. If the condition lets it run now, check '.self::CRON_AND_QUEUE_WORKER;
         }
 
@@ -474,7 +481,7 @@ class RanetraceStatusCommand extends Command
      *
      * @param  ScheduleAnswer|null  $schedule
      */
-    protected function nearCapacityAdvice(?array $schedule, bool $isConditional, bool $isAnsweredByDrainLine): ?string
+    protected function nearCapacityAdvice(?array $schedule, WorkerSchedule $workerSchedule, bool $isAnsweredByDrainLine): ?string
     {
         if ($isAnsweredByDrainLine) {
             return null;
@@ -482,6 +489,10 @@ class RanetraceStatusCommand extends Command
 
         if ($schedule === null) {
             return 'Check if ranetrace:work command is running on schedule';
+        }
+
+        if ($workerSchedule->blockedBy() === WorkerSchedule::BLOCKED_BY_ENVIRONMENT) {
+            return $this->otherEnvironmentsOnly('ranetrace:work');
         }
 
         $warnings = $schedule['warnings'];
@@ -494,20 +505,24 @@ class RanetraceStatusCommand extends Command
             return 'ranetrace:work is not in the schedule. Check that whatever runs it does so every minute';
         }
 
-        if ($isConditional) {
+        if ($workerSchedule->isConditional()) {
             return 'ranetrace:work is scheduled, but a condition on its schedule line may hold it back. A run sends at most '.SendBatchToRanetraceJob::MAX_BATCH_ITEMS.' items per feature, so let it run every minute';
         }
 
-        $runsEveryMinute = array_any(
-            $schedule['entries'],
-            fn (array $entry): bool => WorkerSchedule::runsEveryMinute($entry['expression']),
-        );
-
-        if (! $runsEveryMinute) {
+        if (! $workerSchedule->runsEveryMinuteHere()) {
             return 'ranetrace:work is scheduled, but not every minute. A run sends at most '.SendBatchToRanetraceJob::MAX_BATCH_ITEMS.' items per feature, so schedule it every minute';
         }
 
         return 'ranetrace:work is scheduled every minute. Check for a paused feature above, and that a queue worker processes the batch jobs: a run sends at most '.SendBatchToRanetraceJob::MAX_BATCH_ITEMS.' items per feature';
+    }
+
+    /**
+     * What is said when every `ranetrace:work` entry belongs to another
+     * environment, without a full stop.
+     */
+    protected function otherEnvironmentsOnly(string $command): string
+    {
+        return $command.' is scheduled, but no line of it runs in the '.OutputFormatter::escape((string) app()->environment()).' environment. Add this environment to environments() on its line in the schedule';
     }
 
     /**

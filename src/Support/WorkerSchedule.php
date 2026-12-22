@@ -186,6 +186,22 @@ class WorkerSchedule
     }
 
     /**
+     * Whether a `ranetrace:work` entry of this environment runs every minute.
+     * False when there is no entry or the schedule cannot be read.
+     */
+    public function runsEveryMinuteHere(): bool
+    {
+        try {
+            return array_any(
+                $this->runnableHere($this->workerEvents()),
+                fn (Event $event): bool => self::runsEveryMinute($event->expression),
+            );
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * The latest moment up to $timestamp at which the scheduler was due to
      * start a `ranetrace:work` entry, or null when there is none or the
      * schedule cannot be read. An entry with a condition of its own may have

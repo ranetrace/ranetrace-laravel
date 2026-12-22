@@ -195,6 +195,68 @@ test('a schedule line of another environment does not hide the condition on the 
     'a buffer near capacity' => [fillTheEventsBufferNearCapacity(...), '• ranetrace:work is scheduled, but a condition on its schedule line may hold it back.'],
 ]);
 
+test('a buffer near capacity is not answered with the every minute line of another environment', function (): void {
+    fillTheEventsBufferNearCapacity();
+    $schedule = app(Schedule::class);
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('production');
+    $schedule->command('ranetrace:work')->everyFiveMinutes()->withoutOverlapping(5)->environments('testing');
+
+    expect(statusOutput())
+        ->toContain('• ranetrace:work is scheduled, but not every minute. A run sends at most 1000 items per feature, so schedule it every minute')
+        ->not->toContain('ranetrace:work is scheduled every minute');
+});
+
+test('a buffer near capacity under a line that runs every minute here gets the same advice whatever other environments do', function (): void {
+    fillTheEventsBufferNearCapacity();
+    $schedule = app(Schedule::class);
+    $schedule->command('ranetrace:work')->everyFiveMinutes()->withoutOverlapping(5)->environments('production');
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('testing');
+
+    expect(statusOutput())->toContain('• ranetrace:work is scheduled every minute. Check for a paused feature above');
+});
+
+test('a schedule whose every line belongs to another environment is named as the cause, not cron', function (Closure $arrange, array $lines): void {
+    $arrange();
+    $schedule = app(Schedule::class);
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('production');
+    $schedule->command('ranetrace:work --type=logs')->everyMinute()->withoutOverlapping(5)->environments(['staging', 'production']);
+
+    $output = statusOutput();
+
+    expect(array_diff($lines, explode("\n", $output)))->toBe([])
+        ->and($output)->not->toContain("the scheduler's own cron entry")
+        ->not->toContain('ranetrace:work is scheduled every minute');
+})->with([
+    'a stalled drain' => [stallTheEventsDrain(...), [
+        '  ranetrace:work is scheduled, but no line of it runs in the testing environment. Add this environment to environments() on its line in the schedule.',
+        '• ranetrace:work is scheduled, but no line of it runs in the testing environment. Add this environment to environments() on its line in the schedule',
+    ]],
+    'a buffer near capacity' => [fillTheEventsBufferNearCapacity(...), [
+        '• ranetrace:work is scheduled, but no line of it runs in the testing environment. Add this environment to environments() on its line in the schedule',
+    ]],
+]);
+
+test('a stalled drain under a line of this environment still points at cron when another environment has its own line', function (): void {
+    stallTheEventsDrain();
+    $schedule = app(Schedule::class);
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('production');
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('testing');
+
+    expect(statusOutput())
+        ->toContain("• Check that the scheduler's own cron entry runs schedule:run every minute")
+        ->not->toContain('no line of it runs in the testing environment');
+});
+
+test('the lock another environment left behind does not take the place of the environment as the cause', function (): void {
+    stallTheEventsDrain();
+    $event = app(Schedule::class)->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('production');
+    $event->mutex->create($event);
+
+    expect(statusOutput())
+        ->toContain('  ranetrace:work is scheduled, but no line of it runs in the testing environment.')
+        ->toContain('• ranetrace:work is scheduled, but no line of it runs in the testing environment.');
+});
+
 test('a killed run under the default lock gets both the stuck lock and the expiry warning', function (): void {
     stallTheEventsDrain();
 
