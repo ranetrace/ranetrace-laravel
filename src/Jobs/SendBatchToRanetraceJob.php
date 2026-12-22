@@ -100,11 +100,23 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * pause the feature for an answer the API never gave. So nothing is taken,
      * sent, released or paused, and the items wait for a run that has the key.
      * This must stay in step with `ranetrace/ranetrace-php`'s worker.
+     *
+     * The same goes for a job that was queued or released before a pause was
+     * set: `ranetrace:work` checks for one only when it dispatches. The first
+     * run after the pause sends the items.
      */
     public function handle(RanetraceApiClient $client, RanetraceBatchBuffer $buffer, RanetracePauseManager $pauseManager): void
     {
         if (! $client->hasKey()) {
             $this->logWarning('Skipping batch send, no ingest key is configured', [
+                'type' => $this->type,
+            ]);
+
+            return;
+        }
+
+        if ($pauseManager->isGloballyPaused() || $pauseManager->isFeaturePaused($this->type)) {
+            $this->logInfo('Skipping batch send, sending is paused', [
                 'type' => $this->type,
             ]);
 

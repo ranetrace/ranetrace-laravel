@@ -195,6 +195,37 @@ test('without an ingest key the job leaves one warning in the internal log, nami
     runEventsBatchJob();
 });
 
+// --- while paused ---
+
+test('while everything or its own type is paused the job takes nothing and sends nothing', function (Closure $pause): void {
+    Http::fake();
+    $buffer = app(RanetraceBatchBuffer::class);
+    $buffer->addItem('events', ['event_name' => 'first']);
+    $captured = bufferedEvents();
+    $pause(app(RanetracePauseManager::class));
+
+    $job = (new SendBatchToRanetraceJob('events'))->withFakeQueueInteractions();
+    $job->handle(app(RanetraceApiClient::class), $buffer, app(RanetracePauseManager::class));
+
+    Http::assertNothingSent();
+    $job->assertNotReleased();
+
+    expect(bufferedEvents())->toBe($captured);
+})->with([
+    'everything' => [fn (RanetracePauseManager $pauses) => $pauses->setGlobalPause(900, '401')],
+    'its own type' => [fn (RanetracePauseManager $pauses) => $pauses->setFeaturePause('events', 900, '429')],
+]);
+
+test('a pause on another type does not hold the job back', function (): void {
+    Http::fake(['api.ranetrace.com/*' => Http::response(['success' => true])]);
+    app(RanetraceBatchBuffer::class)->addItem('events', ['event_name' => 'first']);
+    app(RanetracePauseManager::class)->setFeaturePause('logs', 900, '429');
+
+    runEventsBatchJob();
+
+    Http::assertSentCount(1);
+});
+
 // --- response/pause matrix ---
 
 test('a 429 honors the Retry-After header for the pause duration', function (): void {
