@@ -49,21 +49,6 @@ test('the internal log is written, and the emergency log is not, whatever its nu
     'zero' => ['0', 0],
 ]);
 
-test('a blank level of the internal log is debug, and a level that is set is used', function (?string $configured, bool $isDebugWritten): void {
-    registerWithSetting('internal_logging', 'level', $configured);
-
-    InternalLogger::debug('a debug line');
-    InternalLogger::warning('a warning line');
-
-    expect(str_contains(internalLogText(), 'a debug line'))->toBe($isDebugWritten)
-        ->and(internalLogText())->toContain('a warning line')
-        ->and(storage_path('logs/emergency.log'))->not->toBeFile();
-})->with([
-    'blank' => ['', true],
-    'null' => [null, true],
-    'warning' => ['warning', false],
-]);
-
 /**
  * A stack of one file of the host and the `ranetrace` channel.
  */
@@ -72,21 +57,6 @@ function logStackWithRanetrace(): void
     Config::set('logging.channels.host', ['driver' => 'single', 'path' => storage_path('logs/host.log')]);
     Config::set('logging.channels.mixed', ['driver' => 'stack', 'channels' => ['host', 'ranetrace']]);
 }
-
-test('a stack with the ranetrace channel sends to Ranetrace from notice up when its level is left blank', function (?string $configured): void {
-    Bus::fake();
-    logStackWithRanetrace();
-    Config::set('logging.channels', Arr::except(config('logging.channels'), 'ranetrace'));
-    registerWithSetting('logging', 'level', $configured);
-
-    Log::channel('mixed')->info('a routine line');
-    Log::channel('mixed')->notice('a notable line');
-
-    $sent = Bus::dispatched(HandleLogJob::class)->map(fn (HandleLogJob $job): string => $job->getLogData()['message'])->all();
-
-    expect($sent)->toBe(['a notable line'])
-        ->and(storage_path('logs/emergency.log'))->not->toBeFile();
-})->with(['blank' => [''], 'null' => [null]]);
 
 test('a ranetrace channel the host defined keeps its own level, and takes the package\'s when it leaves it blank', function (?string $hostLevel, array $sentLevels): void {
     Bus::fake();
@@ -133,23 +103,26 @@ test('the logging test shows the level of a ranetrace channel the host defined, 
     'blank' => ['', 'warning'],
 ]);
 
-// --- a level that does not exist, or in another case ---
+// --- a level that is blank, does not exist, or is in another case ---
 
-test('the ranetrace channel accepts a level in any case, and sends from notice up for one that does not exist', function (mixed $configured, array $sentLevels): void {
+test('the ranetrace channel accepts a level in any case, and sends from notice up for one that is blank or does not exist', function (mixed $configured, array $sentLevels): void {
     Bus::fake();
     logStackWithRanetrace();
     Config::set('logging.channels', Arr::except(config('logging.channels'), 'ranetrace'));
     registerWithSetting('logging', 'level', $configured);
 
     foreach (['info', 'notice', 'error'] as $level) {
-        Log::channel('mixed')->log($level, 'a line');
+        Log::channel('mixed')->log($level, "a line of {$level}");
     }
 
-    $sent = Bus::dispatched(HandleLogJob::class)->map(fn (HandleLogJob $job): string => $job->getLogData()['level'])->all();
+    $sent = Bus::dispatched(HandleLogJob::class)->map(fn (HandleLogJob $job): array => $job->getLogData());
 
-    expect($sent)->toBe($sentLevels)
+    expect($sent->pluck('level')->all())->toBe($sentLevels)
+        ->and($sent->pluck('message')->all())->toBe(array_map(fn (string $level): string => "a line of {$level}", $sentLevels))
         ->and(storage_path('logs/emergency.log'))->not->toBeFile();
 })->with([
+    'blank' => ['', ['notice', 'error']],
+    'null' => [null, ['notice', 'error']],
     'a word that is not a level' => ['verbose', ['notice', 'error']],
     'a number that is not a level' => ['7', ['notice', 'error']],
     'true' => [true, ['notice', 'error']],
@@ -173,7 +146,7 @@ test('a level that does not exist on a ranetrace channel the host defined means 
         ->and(storage_path('logs/emergency.log'))->not->toBeFile();
 });
 
-test('the internal log accepts a level in any case, and writes from debug up for one that does not exist', function (string $configured, bool $isDebugWritten): void {
+test('the internal log accepts a level in any case, and writes from debug up for one that is blank or does not exist', function (?string $configured, bool $isDebugWritten): void {
     registerWithSetting('internal_logging', 'level', $configured);
 
     InternalLogger::debug('a debug line');
@@ -183,7 +156,10 @@ test('the internal log accepts a level in any case, and writes from debug up for
         ->and(internalLogText())->toContain('a warning line')
         ->and(storage_path('logs/emergency.log'))->not->toBeFile();
 })->with([
+    'blank' => ['', true],
+    'null' => [null, true],
     'a word that is not a level' => ['verbose', true],
+    'lower case' => ['warning', false],
     'upper case' => ['WARNING', false],
 ]);
 
