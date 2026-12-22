@@ -438,6 +438,27 @@ test('on the sync queue, where a release puts nothing back on the queue, a faile
         ->and(count(bufferedEvents()))->toBe(3);
 });
 
+test('on a connection that runs jobs at once, a failed batch pauses the type at once and is sent after the pause', function (): void {
+    Config::set('queue.default', 'sync');
+    $this->freezeTime();
+    $buffer = app(RanetraceBatchBuffer::class);
+    $pauseManager = app(RanetracePauseManager::class);
+    $buffer->addItem('events', ['event_name' => 'first']);
+    Http::fake(['api.ranetrace.com/*' => Http::sequence()
+        ->push(['message' => 'Unavailable'], 503)
+        ->push(['success' => true, 'items' => ['received' => 1, 'processed' => 1]]),
+    ]);
+
+    SendBatchToRanetraceJob::dispatch('events');
+
+    expect(Carbon::parse($pauseManager->getFeaturePause('events')['paused_until'])->timestamp - now()->timestamp)->toBe(900);
+
+    $this->travel(901)->seconds();
+    SendBatchToRanetraceJob::dispatch('events');
+
+    expect($buffer->count('events'))->toBe(0);
+});
+
 test('a batch that fails while a crashed process holds the buffer lock is still put back whole', function (): void {
     Sleep::fake(syncWithCarbon: true);
     $buffer = app(RanetraceBatchBuffer::class);

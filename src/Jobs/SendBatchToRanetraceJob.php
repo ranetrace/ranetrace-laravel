@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -186,10 +187,11 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * cache-backed pause store, the diagnostics wording, and the retry envelope.
      *
      * The envelope is the one place the two designs part company, and the
-     * outcome names it: a transient failure has somewhere to be released to
+     * outcome names it: a transient failure has a queue to be released to
      * here, so the 60/300/900s backoff is spent BEFORE the contracted pause is
-     * taken. The file-based worker has no queue and pauses on the spot. Both
-     * land on the same pause, which is the part the contract fixes.
+     * taken. The file-based worker has no queue and pauses on the spot, and so
+     * does this job on a connection that runs jobs at once. All land on the
+     * same pause, which is the part the contract fixes.
      *
      * @param  ApiResult  $result
      */
@@ -317,7 +319,10 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     /**
      * Retry a transient send failure (network, 5xx, or an unexpected status)
      * with backoff, or, once the retry envelope is exhausted, give up by
-     * pausing the feature for 15 minutes.
+     * pausing the feature for 15 minutes. On a connection that runs jobs at
+     * once (`sync`, `deferred`, `background`) there is no envelope to spend: a
+     * release queues nothing there, while Laravel keeps the unique lock of a
+     * released job, which would hold the type back unsaid until it expires.
      *
      * The items go back to the buffer, which is their only owner: the released
      * job carries none, and its next attempt takes them from the buffer again.
@@ -332,6 +337,17 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     protected function retryWithBackoffOrPause(RanetraceBatchBuffer $buffer, RanetracePauseManager $pauseManager, string $reason): void
     {
         $this->returnBatchToBuffer($buffer);
+
+        if ($this->job instanceof SyncJob) {
+            $this->logError('Batch send paused, the queue connection runs jobs at once and cannot retry one later', [
+                'type' => $this->type,
+                'reason' => $reason,
+            ]);
+
+            $pauseManager->setFeaturePause($this->type, ResponsePolicy::PAUSE_SECONDS, $reason);
+
+            return;
+        }
 
         $backoff = $this->backoff();
 
