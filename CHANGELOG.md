@@ -45,7 +45,7 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 ### Removed
 - **Breaking: public methods that nothing used.** `RanetraceApiClient::sendErrorBatch()`, `sendJavaScriptErrorBatch()`, `sendEventBatch()`, `sendLogBatch()` and `sendPageVisitBatch()` (use `sendBatchOfType()`), `RanetraceBatchBuffer::getAvailableTypes()` and the `$maxItems` argument of `SendBatchToRanetraceJob`
 
-## [1.13.0] - not released yet
+## [1.13.0] - 2026-12-22
 
 ### Added
 - `ranetrace:status` ends with a new section, "Reporting", that says which of the three things an application needs keeps it from reporting: the scheduler, the queue worker or the key. It says so on evidence, or says what it can't tell yet and why. For the scheduler and the queue worker, `ranetrace:work`, the scheduler's start of it and the heartbeat job now record when they ran, in the batch cache store. For the key, the command makes one request to the API that stores nothing and takes at most 5 seconds; a refused key, an API that can't be reached and a throttled request are three different results. `--json` carries the same under `reporting`. `healthy` and the exit code are as they were. Right after the update the scheduler and the queue worker read as unknown until they have run once
