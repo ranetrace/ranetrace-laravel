@@ -64,7 +64,7 @@ test('batch job sends multiple items in one request', function (): void {
     $buffer->addItem('events', ['event_name' => 'event3']);
 
     // Process batch
-    $batchJob = new SendBatchToRanetraceJob('events', 10);
+    $batchJob = new SendBatchToRanetraceJob('events');
     $batchJob->handle(
         app(RanetraceApiClient::class),
         $buffer,
@@ -99,40 +99,34 @@ test('different types maintain separate buffers', function (): void {
     expect($buffer->count('logs'))->toBe(1);
 });
 
-test('batch job respects max items limit', function (): void {
+test('a batch holds at most 1000 items and leaves the rest in the buffer', function (): void {
     Http::fake([
         'api.ranetrace.com/*' => Http::response([
             'success' => true,
-            'received' => 5,
-            'processed' => 5,
+            'received' => 1000,
+            'processed' => 1000,
         ], 200),
     ]);
 
     $buffer = app(RanetraceBatchBuffer::class);
 
-    // Add 10 items
-    for ($i = 1; $i <= 10; $i++) {
-        $buffer->addItem('events', ['event_name' => "event{$i}"]);
-    }
+    $buffer->addItems('events', array_map(fn (int $i): array => ['event_name' => "event{$i}"], range(1, 1005)));
 
-    expect($buffer->count('events'))->toBe(10);
+    expect($buffer->count('events'))->toBe(1005);
 
-    // Process batch with limit of 5 (atomically removes 5 items)
-    $batchJob = new SendBatchToRanetraceJob('events', 5);
+    $batchJob = new SendBatchToRanetraceJob('events');
     $batchJob->handle(
         app(RanetraceApiClient::class),
         $buffer,
         app(RanetracePauseManager::class)
     );
 
-    // Only 5 should be sent
     Http::assertSent(function ($request): bool {
         $body = json_decode($request->body(), true);
 
-        return isset($body['events']) && count($body['events']) === 5;
+        return isset($body['events']) && count($body['events']) === 1000;
     });
 
-    // 5 should remain in buffer (items were atomically removed before sending)
     expect($buffer->count('events'))->toBe(5);
 });
 
@@ -141,7 +135,7 @@ test('empty buffer does not make api calls', function (): void {
 
     $buffer = app(RanetraceBatchBuffer::class);
 
-    $batchJob = new SendBatchToRanetraceJob('events', 10);
+    $batchJob = new SendBatchToRanetraceJob('events');
     $batchJob->handle(
         app(RanetraceApiClient::class),
         $buffer,
@@ -169,7 +163,7 @@ test('a failed batch re-buffers items and retries WITHOUT throwing into the host
     expect($buffer->count('events'))->toBe(3);
 
     $pauseManager = app(RanetracePauseManager::class);
-    $batchJob = new SendBatchToRanetraceJob('events', 10);
+    $batchJob = new SendBatchToRanetraceJob('events');
 
     // A queued job that throws is reported through the host's exception
     // handler (logs/failed_jobs/error tracker). On a transient failure the job

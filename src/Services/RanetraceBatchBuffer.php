@@ -278,19 +278,6 @@ class RanetraceBatchBuffer
     }
 
     /**
-     * Get all available buffer types that have items.
-     *
-     * @return array<int, string>
-     */
-    public function getAvailableTypes(): array
-    {
-        return array_values(array_filter(
-            self::TYPES,
-            fn (string $type): bool => $this->count($type) > 0
-        ));
-    }
-
-    /**
      * The batch cache store, resolved on each use rather than in the
      * constructor so a store that cannot be resolved fails the call that
      * needs it, not every class this one is injected into.

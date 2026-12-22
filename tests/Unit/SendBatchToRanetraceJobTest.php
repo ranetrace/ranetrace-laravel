@@ -42,7 +42,7 @@ test('a batch of an unknown type is refused by the endpoint table', function ():
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem('page_views', ['anything' => true]);
 
-    expect(fn () => (new SendBatchToRanetraceJob('page_views', 10))->handle(
+    expect(fn () => (new SendBatchToRanetraceJob('page_views'))->handle(
         app(RanetraceApiClient::class),
         $buffer,
         app(RanetracePauseManager::class),
@@ -113,7 +113,7 @@ test('a successful batch records the last-batch timestamp for the type', functio
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem('events', ['event_name' => 'event1']);
 
-    $job = new SendBatchToRanetraceJob('events', 10);
+    $job = new SendBatchToRanetraceJob('events');
     $job->handle(
         app(RanetraceApiClient::class),
         $buffer,
@@ -129,7 +129,7 @@ test('an empty batch does not record a last-batch timestamp', function (): void 
 
     $buffer = app(RanetraceBatchBuffer::class);
 
-    $job = new SendBatchToRanetraceJob('events', 10);
+    $job = new SendBatchToRanetraceJob('events');
     $job->handle(
         app(RanetraceApiClient::class),
         $buffer,
@@ -151,7 +151,7 @@ test('without an ingest key the job takes nothing from the buffer, sends nothing
     $captured = bufferedEvents();
     $pauseManager = app(RanetracePauseManager::class);
 
-    $job = (new SendBatchToRanetraceJob('events', 10))->withFakeQueueInteractions();
+    $job = (new SendBatchToRanetraceJob('events'))->withFakeQueueInteractions();
     $job->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     Http::assertNothingSent();
@@ -239,7 +239,7 @@ test('a 429 honors the Retry-After header for the pause duration', function (): 
     $buffer->addItem('events', ['event_name' => 'e1']);
 
     $pauseManager = app(RanetracePauseManager::class);
-    (new SendBatchToRanetraceJob('events', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('events'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     $pause = $pauseManager->getFeaturePause('events');
 
@@ -259,7 +259,7 @@ test('a 429 without Retry-After falls back to a 60-second pause, never 0', funct
     $buffer->addItem('events', ['event_name' => 'e1']);
 
     $pauseManager = app(RanetracePauseManager::class);
-    (new SendBatchToRanetraceJob('events', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('events'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     $pause = $pauseManager->getFeaturePause('events');
 
@@ -299,7 +299,7 @@ test('a 401 sets a global pause and re-buffers the whole batch', function (): vo
     $buffer->addItem('events', ['event_name' => 'e2']);
 
     $pauseManager = app(RanetracePauseManager::class);
-    (new SendBatchToRanetraceJob('events', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('events'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     expect($pauseManager->isGloballyPaused())->toBeTrue()
         ->and($buffer->count('events'))->toBe(2); // entire batch returned to the buffer
@@ -314,7 +314,7 @@ test('a 422 pauses the feature and drops the malformed batch', function (): void
     $buffer->addItem('events', ['event_name' => 'e1']);
 
     $pauseManager = app(RanetracePauseManager::class);
-    (new SendBatchToRanetraceJob('events', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('events'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     expect($pauseManager->isFeaturePaused('events'))->toBeTrue()
         ->and($buffer->count('events'))->toBe(0); // a malformed batch is NOT re-buffered
@@ -366,7 +366,7 @@ function bufferedEvents(): array
 
 function runEventsBatchJob(): void
 {
-    (new SendBatchToRanetraceJob('events', 10))->handle(
+    (new SendBatchToRanetraceJob('events'))->handle(
         app(RanetraceApiClient::class),
         app(RanetraceBatchBuffer::class),
         app(RanetracePauseManager::class),

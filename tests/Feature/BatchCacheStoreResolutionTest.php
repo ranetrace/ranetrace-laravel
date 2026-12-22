@@ -107,7 +107,7 @@ test('a batch sent with an unset batch cache driver drains the buffer the dashbo
     $buffer->addItem('events', ['event_name' => 'signup']);
     $this->travel(DashboardData::DRAIN_STALE_SECONDS + 1)->seconds();
 
-    (new SendBatchToRanetraceJob('events', 10))->handle(app(RanetraceApiClient::class), $buffer, new RanetracePauseManager);
+    (new SendBatchToRanetraceJob('events'))->handle(app(RanetraceApiClient::class), $buffer, new RanetracePauseManager);
 
     $status = app(DashboardData::class)->collectStatus();
 

@@ -203,37 +203,6 @@ test('the maximum buffer size is a positive number, and 5000 for anything else',
     'text' => ['many', 5000],
 ]);
 
-test('it returns available types that have items', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
-    $buffer->addItem('events', ['event_name' => 'event1']);
-    $buffer->addItem('logs', ['message' => 'log1']);
-
-    $availableTypes = $buffer->getAvailableTypes();
-
-    expect($availableTypes)->toContain('events');
-    expect($availableTypes)->toContain('logs');
-    expect($availableTypes)->not()->toContain('page_visits');
-    expect($availableTypes)->not()->toContain('javascript_errors');
-});
-
-test('it returns empty array when no types have items', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
-    $availableTypes = $buffer->getAvailableTypes();
-
-    expect($availableTypes)->toBeArray();
-    expect($availableTypes)->toBeEmpty();
-});
-
-test('getAvailableTypes includes errors when the errors buffer has items', function (): void {
-    $buffer = new RanetraceBatchBuffer;
-
-    $buffer->addItem('errors', ['message' => 'boom']);
-
-    expect($buffer->getAvailableTypes())->toContain('errors');
-});
-
 test('addItems adds multiple items in a single call', function (): void {
     $buffer = new RanetraceBatchBuffer;
 

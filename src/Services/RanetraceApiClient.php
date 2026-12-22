@@ -114,61 +114,6 @@ class RanetraceApiClient
     }
 
     /**
-     * Send a batch of errors to Ranetrace.
-     *
-     * @param  array<int, array>  $errors
-     * @return ApiResult
-     */
-    public function sendErrorBatch(array $errors): array
-    {
-        return $this->sendBatchOfType('errors', $errors);
-    }
-
-    /**
-     * Send a batch of JavaScript errors to Ranetrace.
-     *
-     * @param  array<int, array>  $errors
-     * @return ApiResult
-     */
-    public function sendJavaScriptErrorBatch(array $errors): array
-    {
-        return $this->sendBatchOfType('javascript_errors', $errors);
-    }
-
-    /**
-     * Send a batch of events to Ranetrace.
-     *
-     * @param  array<int, array>  $events
-     * @return ApiResult
-     */
-    public function sendEventBatch(array $events): array
-    {
-        return $this->sendBatchOfType('events', $events);
-    }
-
-    /**
-     * Send a batch of logs to Ranetrace.
-     *
-     * @param  array<int, array>  $logs
-     * @return ApiResult
-     */
-    public function sendLogBatch(array $logs): array
-    {
-        return $this->sendBatchOfType('logs', $logs);
-    }
-
-    /**
-     * Send a batch of page visits to Ranetrace.
-     *
-     * @param  array<int, array>  $visits
-     * @return ApiResult
-     */
-    public function sendPageVisitBatch(array $visits): array
-    {
-        return $this->sendBatchOfType('page_visits', $visits);
-    }
-
-    /**
      * Tell the API this application's worker ran. The answer comes back in the
      * same shape as a batch's, and the caller decides what it means.
      *
@@ -247,8 +192,7 @@ class RanetraceApiClient
     }
 
     /**
-     * Send one batch to a feature store endpoint. Shared by all five feature
-     * batch methods, which differ only in the endpoint they name.
+     * Send one batch to a feature's endpoint.
      *
      * @param  array<int, array>  $items
      * @return ApiResult

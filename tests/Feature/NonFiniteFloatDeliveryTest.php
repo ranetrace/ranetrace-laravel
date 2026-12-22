@@ -32,7 +32,7 @@ beforeEach(function (): void {
 
 function sendLogsBatch(): void
 {
-    (new SendBatchToRanetraceJob('logs', 100))->handle(
+    (new SendBatchToRanetraceJob('logs'))->handle(
         app(RanetraceApiClient::class),
         app(RanetraceBatchBuffer::class),
         app(RanetracePauseManager::class),

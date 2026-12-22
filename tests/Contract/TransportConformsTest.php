@@ -59,7 +59,7 @@ function contractSentBatchRequest(string $type): Request
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem($type, WireContract::item($type)['examples']['minimal']);
 
-    (new SendBatchToRanetraceJob($type, 10))->handle(
+    (new SendBatchToRanetraceJob($type))->handle(
         app(RanetraceApiClient::class),
         $buffer,
         app(RanetracePauseManager::class)
@@ -141,7 +141,7 @@ test('a terminal response pauses the scope and length the contract declares', fu
     $buffer->addItem('errors', ['message' => 'boom']);
 
     $pauseManager = app(RanetracePauseManager::class);
-    (new SendBatchToRanetraceJob('errors', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('errors'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     $pause = $row['pause_scope'] === 'global'
         ? $pauseManager->getGlobalPause()
@@ -187,7 +187,7 @@ test('a rate limit pauses for Retry-After, substituting the contract floor when 
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem('errors', ['message' => 'boom']);
 
-    (new SendBatchToRanetraceJob('errors', 10))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
+    (new SendBatchToRanetraceJob('errors'))->handle(app(RanetraceApiClient::class), $buffer, $pauseManager);
 
     $seconds = Carbon::parse($pauseManager->getFeaturePause('errors')['paused_until'])->timestamp - now()->timestamp;
 

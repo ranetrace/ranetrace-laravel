@@ -13,7 +13,7 @@ test('it sends error batch to correct endpoint', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendErrorBatch([['message' => 'Test error']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test error']]);
 
     Http::assertSent(function ($request): bool {
         return $request->url() === 'https://api.ranetrace.com/v1/errors/store'
@@ -25,7 +25,7 @@ test('it sends javascript error batch to correct endpoint', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendJavaScriptErrorBatch([['message' => 'JS error']]);
+    $client->sendBatchOfType('javascript_errors', [['message' => 'JS error']]);
 
     Http::assertSent(function ($request): bool {
         return $request->url() === 'https://api.ranetrace.com/v1/javascript-errors/store'
@@ -37,7 +37,7 @@ test('it includes api key in authorization header', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key-123');
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(function ($request): bool {
         return $request->hasHeader('Authorization', 'Bearer test-key-123');
@@ -48,7 +48,7 @@ test('it sends correct user agent header for errors', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(function ($request): bool {
         return $request->hasHeader('User-Agent', 'Ranetrace-Laravel/Errors/1.0');
@@ -59,7 +59,7 @@ test('it sends correct user agent header for javascript errors', function (): vo
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendJavaScriptErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('javascript_errors', [['message' => 'Test']]);
 
     Http::assertSent(function ($request): bool {
         return $request->hasHeader('User-Agent', 'Ranetrace-Laravel/JavaScriptErrors/1.0');
@@ -70,7 +70,7 @@ test('it sends correct user agent header for logs', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendLogBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('logs', [['message' => 'Test']]);
 
     Http::assertSent(function ($request): bool {
         return $request->hasHeader('User-Agent', 'Ranetrace-Laravel/Logs/1.0');
@@ -81,7 +81,7 @@ test('it sends event batch to events endpoint', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendEventBatch([['event_name' => 'test_event']]);
+    $client->sendBatchOfType('events', [['event_name' => 'test_event']]);
 
     Http::assertSent(function ($request): bool {
         return $request->url() === 'https://api.ranetrace.com/v1/events/store'
@@ -93,7 +93,7 @@ test('it sends page visit batch to analytics endpoint', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendPageVisitBatch([['path' => '/']]);
+    $client->sendBatchOfType('page_visits', [['path' => '/']]);
 
     Http::assertSent(function ($request): bool {
         return $request->url() === 'https://api.ranetrace.com/v1/page-visits/store'
@@ -107,7 +107,7 @@ test('it returns success on successful response', function (): void {
     ]);
 
     $client = new RanetraceApiClient('test-key');
-    $result = $client->sendErrorBatch([['message' => 'Test']]);
+    $result = $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['success'])->toBeTrue();
     expect($result['data']['received'])->toBe(1);
@@ -119,7 +119,7 @@ test('it returns error when api key is missing', function (): void {
     config(['ranetrace.key' => null]);
     $client = new RanetraceApiClient(null);
 
-    $result = $client->sendErrorBatch([['message' => 'Test']]);
+    $result = $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['success'])->toBeFalse();
     expect($result['error'])->toBe('API key not configured');
@@ -130,7 +130,7 @@ test('it sends a configured key padded with whitespace as the trimmed bearer tok
     Http::fake();
     config(['ranetrace.key' => " real-key\t"]);
 
-    (new RanetraceApiClient)->sendErrorBatch([['message' => 'Test']]);
+    (new RanetraceApiClient)->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(fn ($request): bool => $request->header('Authorization') === ['Bearer real-key']);
 });
@@ -139,7 +139,7 @@ test('it refuses to send with a configured key of nothing but whitespace', funct
     Http::fake();
     config(['ranetrace.key' => "\t\n "]);
 
-    $result = (new RanetraceApiClient)->sendErrorBatch([['message' => 'Test']]);
+    $result = (new RanetraceApiClient)->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['error'])->toBe('API key not configured');
     Http::assertNothingSent();
@@ -163,7 +163,7 @@ test('it passes a refused request on with the body the api sent, where the share
     ]);
 
     $client = new RanetraceApiClient('test-key');
-    $result = $client->sendErrorBatch([['message' => 'Test']]);
+    $result = $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['success'])->toBeFalse()
         ->and($result['status'])->toBe(401)
@@ -177,7 +177,7 @@ test('it handles network exceptions gracefully', function (): void {
     });
 
     $client = new RanetraceApiClient('test-key');
-    $result = $client->sendErrorBatch([['message' => 'Test']]);
+    $result = $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['success'])->toBeFalse();
     expect($result['error'])->toContain('Network error');
@@ -188,7 +188,7 @@ test('a request that got no answer carries the cause alone, as the shared core w
         throw new ConnectionException($message);
     });
 
-    $result = (new RanetraceApiClient('test-key'))->sendErrorBatch([['message' => 'Test']]);
+    $result = (new RanetraceApiClient('test-key'))->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['status'])->toBe(0)
         ->and($result['error'])->toBe($cause);
@@ -210,7 +210,7 @@ test('it returns error for empty batch', function (): void {
     Http::fake();
     $client = new RanetraceApiClient('test-key');
 
-    $result = $client->sendErrorBatch([]);
+    $result = $client->sendBatchOfType('errors', []);
 
     expect($result['success'])->toBeFalse();
     expect($result['error'])->toBe('Empty batch provided');
@@ -222,7 +222,7 @@ test('it sends batches to the configured base url', function (): void {
     config(['ranetrace.base_url' => 'https://ranetrace.test/v1']);
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(fn ($request): bool => $request->url() === 'https://ranetrace.test/v1/errors/store');
 });
@@ -232,7 +232,7 @@ test('it trims a trailing slash from the configured base url', function (): void
     config(['ranetrace.base_url' => 'https://ranetrace.test/v1/']);
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(fn ($request): bool => $request->url() === 'https://ranetrace.test/v1/errors/store');
 });
@@ -242,7 +242,7 @@ test('it falls back to the default base url when the configured value is empty',
     config(['ranetrace.base_url' => '']);
     $client = new RanetraceApiClient('test-key');
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+    $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     Http::assertSent(fn ($request): bool => $request->url() === 'https://api.ranetrace.com/v1/errors/store');
 });
@@ -257,7 +257,7 @@ test('a batch is sent with the configured timeout, and with ten seconds when tha
         return Http::response(['success' => true]);
     });
 
-    (new RanetraceApiClient('test-key'))->sendErrorBatch([['message' => 'Test']]);
+    (new RanetraceApiClient('test-key'))->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($timeout)->toBe($seconds);
 })->with([
@@ -277,7 +277,7 @@ test('a heartbeat without a key is refused before anything is sent, in the shape
 
     $heartbeat = $client->sendHeartbeat(new Heartbeat('Laravel', 'v1.7.0'));
 
-    expect($heartbeat)->toBe($client->sendErrorBatch([['message' => 'Test']]))
+    expect($heartbeat)->toBe($client->sendBatchOfType('errors', [['message' => 'Test']]))
         ->and($heartbeat['status'])->toBe(0)
         ->and($heartbeat['error'])->toBe('API key not configured');
     Http::assertNothingSent();
@@ -290,7 +290,7 @@ test('a data center range download without a key is refused before anything is s
 
     $download = $client->fetchDataCenterRanges(null);
 
-    expect($download)->toBe($client->sendErrorBatch([['message' => 'Test']]))
+    expect($download)->toBe($client->sendBatchOfType('errors', [['message' => 'Test']]))
         ->and($download['status'])->toBe(0)
         ->and($download['error'])->toBe('API key not configured');
     Http::assertNothingSent();

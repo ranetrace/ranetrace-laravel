@@ -68,10 +68,8 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     /** @var array<int, array{id: string, data: array, timestamp: int, bytes?: int}> */
     protected array $items = [];
 
-    public function __construct(
-        public string $type,
-        public ?int $maxItems = null
-    ) {
+    public function __construct(public string $type)
+    {
         $this->onQueue(BatchConfig::queueName());
     }
 
@@ -124,10 +122,8 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $maxItems = $this->maxItems ?? $this->getMaxBatchSize();
-
         // Get items from buffer (atomically removes them)
-        $this->items = $buffer->getItems($this->type, $maxItems);
+        $this->items = $buffer->getItems($this->type, self::MAX_BATCH_ITEMS);
 
         if (empty($this->items)) {
             return;
@@ -406,14 +402,6 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
             now()->timestamp,
             now()->addWeek()
         );
-    }
-
-    /**
-     * Get the maximum batch size for this type.
-     */
-    protected function getMaxBatchSize(): int
-    {
-        return self::MAX_BATCH_ITEMS;
     }
 
     /**
