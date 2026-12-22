@@ -572,3 +572,66 @@ test('returnItems logs the items as lost when the lock never frees, without thro
 
     expect($buffer->count('events'))->toBe(0);
 });
+
+// --- a cache store that refuses a write ---
+
+/**
+ * Collect what is written to the internal log, one `level: message` per line.
+ *
+ * @return ArrayObject<int, string>
+ */
+function recordInternalLogLines(): ArrayObject
+{
+    $lines = new ArrayObject;
+    $logger = Mockery::mock(LoggerInterface::class);
+
+    foreach (['warning', 'error'] as $level) {
+        $logger->shouldReceive($level)->andReturnUsing(function (string $message) use ($lines, $level): void {
+            $lines[] = "{$level}: {$message}";
+        });
+    }
+
+    Log::shouldReceive('channel')->with('ranetrace_internal')->andReturn($logger);
+
+    return $lines;
+}
+
+test('an add the store refuses answers false and says so in the internal log', function (): void {
+    $refuseWrites = useBatchCacheStoreThatCanRefuseWrites();
+    $lines = recordInternalLogLines();
+    $buffer = new RanetraceBatchBuffer;
+    $buffer->addItem('events', ['event_name' => 'kept']);
+
+    $refuseWrites(true);
+
+    expect($buffer->addItem('events', ['event_name' => 'refused']))->toBeFalse()
+        ->and($buffer->count('events'))->toBe(1)
+        ->and($lines->getArrayCopy())->toBe(['warning: The cache store refused the buffer, items not added. It may be over the size the store allows for one value']);
+});
+
+test('a take the store refuses to record hands out nothing, so no item is sent twice', function (): void {
+    $refuseWrites = useBatchCacheStoreThatCanRefuseWrites();
+    $lines = recordInternalLogLines();
+    $buffer = new RanetraceBatchBuffer;
+    $buffer->addItems('events', [['event_name' => 'first'], ['event_name' => 'second']]);
+
+    $refuseWrites(true);
+    expect($buffer->getItems('events', 1))->toBe([])
+        ->and($lines->getArrayCopy())->toBe(['error: The cache store refused the buffer after a take, so nothing is sent']);
+
+    $refuseWrites(false);
+    expect(array_column(array_column($buffer->getItems('events', 10), 'data'), 'event_name'))->toBe(['first', 'second']);
+});
+
+test('a return the store refuses is logged as a loss', function (): void {
+    $refuseWrites = useBatchCacheStoreThatCanRefuseWrites();
+    $lines = recordInternalLogLines();
+    $buffer = new RanetraceBatchBuffer;
+    $buffer->addItem('events', ['event_name' => 'taken']);
+    $taken = $buffer->getItems('events', 10);
+
+    $refuseWrites(true);
+    $buffer->returnItems('events', $taken);
+
+    expect($lines->getArrayCopy())->toBe(['error: Could not return items to the buffer, items lost']);
+});

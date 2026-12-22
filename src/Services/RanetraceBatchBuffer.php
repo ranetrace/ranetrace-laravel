@@ -48,8 +48,9 @@ class RanetraceBatchBuffer
     /**
      * Add a single item to the buffer for a specific type.
      *
-     * @return bool True when the item was buffered, false when the cache lock
-     *              could not be acquired within the wait window (item not added).
+     * @return bool True when the item was buffered, false when it was not: the
+     *              cache lock could not be acquired within the wait window, or
+     *              the store refused the write.
      */
     public function addItem(string $type, array $data): bool
     {
@@ -62,8 +63,9 @@ class RanetraceBatchBuffer
      * the current time.
      *
      * @param  array<int, array>  $dataItems
-     * @return bool True when the items were buffered, false when the cache lock
-     *              could not be acquired within the wait window (items not added).
+     * @return bool True when the items were buffered, false when they were not:
+     *              the cache lock could not be acquired within the wait window,
+     *              or the store refused the write.
      */
     public function addItems(string $type, array $dataItems): bool
     {
@@ -77,7 +79,7 @@ class RanetraceBatchBuffer
         // dropping their item on the first collision. The wait is short (see
         // $lockWait) because the critical section below is sub-millisecond.
         try {
-            $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block($this->lockWait, function () use ($type, $cacheKey, $dataItems) {
+            $isStored = $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block($this->lockWait, function () use ($type, $cacheKey, $dataItems): bool {
                 $buffer = $this->store()->get($cacheKey, []);
 
                 foreach ($dataItems as $data) {
@@ -88,7 +90,7 @@ class RanetraceBatchBuffer
                     ];
                 }
 
-                $this->putWithinMaxSize($type, $cacheKey, $buffer);
+                return $this->putWithinMaxSize($type, $cacheKey, $buffer);
             });
         } catch (LockTimeoutException) {
             // Lock not acquired within the wait window. Callers re-queue rather
@@ -102,7 +104,14 @@ class RanetraceBatchBuffer
             return false;
         }
 
-        return true;
+        if (! $isStored) {
+            InternalLogger::warning('The cache store refused the buffer, items not added. It may be over the size the store allows for one value', [
+                'type' => $type,
+                'count' => count($dataItems),
+            ]);
+        }
+
+        return $isStored;
     }
 
     /**
@@ -113,9 +122,9 @@ class RanetraceBatchBuffer
      * ones are dropped first.
      *
      * The caller has nowhere else to keep the items, so this waits for the
-     * lock longer than any holder can keep it. When even that runs out the
-     * items are lost and the loss is logged here, which is why nothing is
-     * returned.
+     * lock longer than any holder can keep it. When even that runs out, or the
+     * store refuses the write, the items are lost and the loss is logged here,
+     * which is why nothing is returned.
      *
      * @param  array<int, array{id: string, data: array, timestamp: int}>  $envelopes
      */
@@ -128,15 +137,19 @@ class RanetraceBatchBuffer
         $cacheKey = $this->getCacheKey($type);
 
         try {
-            $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block(max($this->lockWait, self::LOCK_SECONDS + 1), function () use ($type, $cacheKey, $envelopes) {
+            $isStored = $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block(max($this->lockWait, self::LOCK_SECONDS + 1), function () use ($type, $cacheKey, $envelopes): bool {
                 $buffer = [
                     ...array_values($envelopes),
                     ...$this->store()->get($cacheKey, []),
                 ];
 
-                $this->putWithinMaxSize($type, $cacheKey, $buffer);
+                return $this->putWithinMaxSize($type, $cacheKey, $buffer);
             });
         } catch (LockTimeoutException) {
+            $isStored = false;
+        }
+
+        if (! $isStored) {
             InternalLogger::error('Could not return items to the buffer, items lost', [
                 'type' => $type,
                 'count' => count($envelopes),
@@ -157,7 +170,7 @@ class RanetraceBatchBuffer
         $cacheKey = $this->getCacheKey($type);
 
         try {
-            $itemsToProcess = $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block($this->lockWait, function () use ($cacheKey, $limit) {
+            $itemsToProcess = $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block($this->lockWait, function () use ($type, $cacheKey, $limit): array {
                 $buffer = $this->store()->get($cacheKey, []);
 
                 // Get items to process
@@ -172,11 +185,16 @@ class RanetraceBatchBuffer
                     $this->store()->forget($cacheKey.':overflow');
                 }
 
-                // Update cache
+                // Update cache. What forget() answers is no sign of a failure:
+                // it may be false for a key that was not there.
                 if (empty($buffer)) {
                     $this->store()->forget($cacheKey);
-                } else {
-                    $this->store()->forever($cacheKey, $buffer);
+                } elseif (! $this->store()->forever($cacheKey, $buffer)) {
+                    // The store may still hold the taken items, and handing
+                    // them out as well would send them twice.
+                    InternalLogger::error('The cache store refused the buffer after a take, so nothing is sent', ['type' => $type]);
+
+                    return [];
                 }
 
                 return $itemsToProcess;
@@ -283,8 +301,9 @@ class RanetraceBatchBuffer
      * design, so it is logged, once per overflow cycle.
      *
      * @param  array<int, array{id: string, data: array, timestamp: int}>  $buffer
+     * @return bool False when the store refused the write.
      */
-    protected function putWithinMaxSize(string $type, string $cacheKey, array $buffer): void
+    protected function putWithinMaxSize(string $type, string $cacheKey, array $buffer): bool
     {
         $maxSize = BatchConfig::maxBufferSize();
 
@@ -295,7 +314,7 @@ class RanetraceBatchBuffer
             $this->logOverflowOnce($type, $dropped, $maxSize);
         }
 
-        $this->store()->forever($cacheKey, $buffer);
+        return $this->store()->forever($cacheKey, $buffer);
     }
 
     /**

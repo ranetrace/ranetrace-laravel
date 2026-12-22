@@ -24,16 +24,16 @@ abstract class BaseRanetraceJob implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /**
-     * Seconds to wait before re-attempting a capture job that could not acquire
-     * the buffer lock, giving the contended lock time to clear.
+     * Seconds to wait before re-attempting a capture job whose item was not
+     * buffered, giving a contended lock time to clear.
      */
     protected const int BUFFER_RETRY_DELAY = 5;
 
     /**
      * Total attempts for a capture job. Lets bufferOrRelease() re-queue an item
-     * a couple of times when the buffer lock is briefly contended, instead of
-     * dropping it on the first miss. Bounded so a permanently stuck lock cannot
-     * loop a job forever.
+     * a couple of times when the buffer does not take it, instead of dropping
+     * it on the first miss. Bounded so a permanently stuck lock cannot loop a
+     * job forever.
      */
     public int $tries = 3;
 
@@ -69,13 +69,14 @@ abstract class BaseRanetraceJob implements ShouldQueue
 
     /**
      * Buffer a captured item, re-queuing this job if the buffer lock could not
-     * be acquired within its wait window.
+     * be acquired within its wait window or the cache store refused the write.
      *
-     * The buffer already blocks briefly for the lock, so a miss here is rare
-     * (effectively only a stuck/crashed holder). Re-queuing rather than dropping
-     * keeps a captured item from being lost to transient contention. The attempt
-     * cap ($tries) bounds the retries so a permanently stuck lock cannot loop the
-     * job forever, at which point the item is dropped, matching the package's
+     * The buffer already blocks briefly for the lock, so a miss there is rare
+     * (effectively only a stuck/crashed holder), and a store that refuses a
+     * buffer over its size limit takes it again once a drain has made it
+     * smaller. The attempt cap ($tries) bounds the retries so a permanently
+     * stuck lock cannot loop the job forever, at which point the item is
+     * dropped, and the internal log says why, matching the package's
      * "lose data before crashing the host" contract. release() never throws into
      * the host (and is a no-op for inline/sync dispatch).
      *

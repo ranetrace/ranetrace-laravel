@@ -248,6 +248,34 @@ function useBatchCacheStoreThatThrows(): void
 }
 
 /**
+ * Point the batch cache store at an array store that can be told to refuse
+ * every write, the way Memcached answers a value over its item limit: with
+ * false, and no exception. Locks still work.
+ *
+ * @return Closure(bool): void Tells the store whether to refuse, which it does not until told.
+ */
+function useBatchCacheStoreThatCanRefuseWrites(): Closure
+{
+    $store = new class extends ArrayStore
+    {
+        public bool $refusesWrites = false;
+
+        public function put($key, $value, $seconds): bool
+        {
+            return ! $this->refusesWrites && parent::put($key, $value, $seconds);
+        }
+    };
+
+    Cache::extend('ranetrace-refuses', fn () => Cache::repository($store));
+    Config::set('cache.stores.refuses', ['driver' => 'ranetrace-refuses']);
+    Config::set('ranetrace.batch.cache_driver', 'refuses');
+
+    return function (bool $refuses) use ($store): void {
+        $store->refusesWrites = $refuses;
+    };
+}
+
+/**
  * A data center range list in the shape `GET /data-center-ranges` answers
  * with.
  *

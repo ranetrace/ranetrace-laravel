@@ -53,6 +53,16 @@ test('a contended buffer add stops re-queuing once the attempt cap is reached', 
     $lock->release();
 });
 
+test('an add the cache store refuses re-queues the capture job', function (): void {
+    $refuseWrites = useBatchCacheStoreThatCanRefuseWrites();
+    $refuseWrites(true);
+
+    $job = (new HandleLogJob(['level' => 'error', 'message' => 'boom']))->withFakeQueueInteractions();
+    $job->handle(new RanetraceBatchBuffer);
+
+    $job->assertReleased();
+});
+
 test('a successful buffer add does not re-queue the job', function (): void {
     $queueJob = Mockery::mock(QueueJobContract::class);
     $queueJob->shouldReceive('attempts')->andReturn(1);
