@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel;
 
 use Illuminate\Http\Request;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Support\Carbon;
 use Ranetrace\Laravel\Events\EventTracker;
+use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
 use Ranetrace\Laravel\Jobs\HandleEventJob;
 use Ranetrace\Laravel\Support\BladeFrameMapper;
@@ -67,6 +69,35 @@ class Ranetrace
             && config("ranetrace.{$feature}.enabled", in_array($feature, self::FEATURES_ON_BY_DEFAULT, true));
     }
 
+    /**
+     * Whether the exception ended one of the package's own queued jobs,
+     * wherever it was thrown: a cache store or a queue that is down throws from
+     * the framework's files. The capture jobs keep their failures to
+     * themselves ({@see BaseRanetraceJob::handle()}), so this is for what gets
+     * past that: a release that fails too, a batch job, and the worker's word
+     * that a job was attempted too often, which has no frame of the job.
+     *
+     * A frame of a job is safe to judge by, where a frame of the package would
+     * not be: the analytics middleware is in the trace of every exception of a
+     * web request, while these jobs call nothing of the host's.
+     *
+     * @internal Shared with the log handler, because the worker's report also reaches the application's log.
+     */
+    public static function isOwnJobFailure(Throwable $exception): bool
+    {
+        $jobNamespace = __NAMESPACE__.'\\Jobs\\';
+
+        if ($exception instanceof MaxAttemptsExceededException
+            && str_starts_with((string) $exception->job?->resolveName(), $jobNamespace)) {
+            return true;
+        }
+
+        return array_any(
+            $exception->getTrace(),
+            fn (array $frame): bool => str_starts_with($frame['class'] ?? '', $jobNamespace),
+        );
+    }
+
     public function report(Throwable $exception): void
     {
         if (! self::isCaptureEnabled('errors')) {
@@ -78,7 +109,7 @@ class Ranetrace
         // EVERY job exception through that handler, so without this guard a
         // transport failure or internal bug in the package would be reported as
         // one of the customer's application errors and loop back into Ranetrace.
-        if ($this->isInternalException($exception)) {
+        if ($this->isInternalException($exception) || self::isOwnJobFailure($exception)) {
             return;
         }
 

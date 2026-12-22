@@ -22,7 +22,7 @@ class HandleLogJob extends BaseRanetraceJob
         return $this->logData;
     }
 
-    public function handle(RanetraceBatchBuffer $buffer): void
+    protected function capture(RanetraceBatchBuffer $buffer): void
     {
         $payload = $this->filterPayload($this->logData);
 

@@ -22,7 +22,7 @@ class HandleEventJob extends BaseRanetraceJob
         return $this->eventData;
     }
 
-    public function handle(RanetraceBatchBuffer $buffer): void
+    protected function capture(RanetraceBatchBuffer $buffer): void
     {
         // Add to buffer - batch jobs are dispatched by scheduler/command only
         $this->bufferOrRelease($buffer, $this->bufferedItem());

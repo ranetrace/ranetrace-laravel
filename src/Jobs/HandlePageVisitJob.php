@@ -57,7 +57,7 @@ class HandlePageVisitJob extends BaseRanetraceJob
      * on the allow-list, and both are unset here as well so nothing
      * downstream can mistake them for one.
      */
-    public function handle(RanetraceBatchBuffer $buffer): void
+    protected function capture(RanetraceBatchBuffer $buffer): void
     {
         $visitData = $this->visitData;
         $viewToken = isset($visitData['view_token']) ? (string) $visitData['view_token'] : null;

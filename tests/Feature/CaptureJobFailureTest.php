@@ -1,0 +1,206 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Queue\Job as QueueJob;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\JobQueued;
+use Illuminate\Queue\WorkerOptions;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Ranetrace\Laravel\Facades\Ranetrace;
+use Ranetrace\Laravel\Jobs\HandleErrorJob;
+use Ranetrace\Laravel\Jobs\HandleEventJob;
+use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
+use Ranetrace\Laravel\Jobs\HandleLogJob;
+use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
+use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
+use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Laravel\Tests\DatabaseTables;
+
+/*
+ * The queue worker reports every exception that leaves a job through the
+ * application's exception handler, which Ranetrace listens to and which writes
+ * to the application's log, where the `ranetrace` channel may be in the stack.
+ * A capture job that fails because the cache store is broken would so make new
+ * capture jobs, which fail for the same reason.
+ */
+
+beforeEach(function (): void {
+    $this->freezeTime();
+    DatabaseTables::useConnection();
+    DatabaseTables::useQueue();
+
+    // Wired as an application wires it, with the channel in its log stack.
+    Ranetrace::handles(new Exceptions(app(ExceptionHandler::class)));
+    Config::set('logging.channels.host', ['driver' => 'single', 'path' => storage_path('logs/host.log')]);
+    Config::set('logging.channels.stack', ['driver' => 'stack', 'channels' => ['host', 'ranetrace']]);
+    Config::set('logging.default', 'stack');
+});
+
+/**
+ * Run the queue worker until the queue is empty or $passes jobs have run, and
+ * return every job that was queued from the moment this file started
+ * listening, by class.
+ */
+function drainQueue(ArrayObject $queued, int $passes = 40): array
+{
+    for ($pass = 0; $pass < $passes && Queue::connection('database')->totalSize() > 0; $pass++) {
+        app('queue.worker')->runNextJob('database', 'default', new WorkerOptions(sleep: 0));
+        test()->travel(1)->minutes();
+    }
+
+    return array_count_values($queued->getArrayCopy());
+}
+
+/**
+ * @return ArrayObject<int, class-string>
+ */
+function recordQueuedJobs(): ArrayObject
+{
+    $queued = new ArrayObject;
+    Event::listen(JobQueued::class, function (JobQueued $event) use ($queued): void {
+        $queued[] = $event->job::class;
+    });
+
+    return $queued;
+}
+
+test('without a locks table a reported error queues one job, not a job per failure', function (): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    Config::set('logging.default', 'host');
+    $queued = recordQueuedJobs();
+
+    report(new RuntimeException('the application broke'));
+
+    expect(drainQueue($queued))->toBe([HandleErrorJob::class => 1])
+        ->and(Queue::connection('database')->totalSize())->toBe(0);
+});
+
+test('without a locks table a log line queues one job, not a job per failure', function (): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    Config::set('ranetrace.errors.enabled', false);
+    $queued = recordQueuedJobs();
+
+    Log::error('the application logged');
+
+    expect(drainQueue($queued))->toBe([HandleLogJob::class => 1])
+        ->and(Queue::connection('database')->totalSize())->toBe(0);
+});
+
+test('a capture job of any type that fails is not captured, as an error or as a log', function (string $jobClass, array $data): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    $queued = recordQueuedJobs();
+
+    $jobClass::dispatch($data);
+
+    expect(drainQueue($queued))->toBe([$jobClass => 1])
+        ->and(internalLogText())->toContain('Ranetrace job failed after all retries');
+})->with([
+    'error' => [HandleErrorJob::class, ['message' => 'boom']],
+    'event' => [HandleEventJob::class, ['event_name' => 'signed_up']],
+    'log' => [HandleLogJob::class, ['message' => 'line']],
+    'JavaScript error' => [HandleJavaScriptErrorJob::class, ['message' => 'boom']],
+    'page visit' => [HandlePageVisitJob::class, ['path' => '/', 'view_token' => 'token']],
+]);
+
+test('a batch job that fails is not captured, as an error or as a log', function (): void {
+    useBatchCacheStoreThatThrows();
+    $queued = recordQueuedJobs();
+
+    SendBatchToRanetraceJob::dispatch('errors');
+
+    expect(drainQueue($queued))->toBe([SendBatchToRanetraceJob::class => 1]);
+});
+
+test('a capture job the worker gives up on, because it was attempted too often, is not captured', function (): void {
+    $queued = recordQueuedJobs();
+    HandleErrorJob::dispatch(['message' => 'boom']);
+    // A worker that is killed during a job leaves its attempt counted.
+    DB::table('jobs')->update(['attempts' => 3]);
+
+    expect(drainQueue($queued))->toBe([HandleErrorJob::class => 1]);
+});
+
+test('a capture job that cannot go back on the queue either is not captured', function (): void {
+    useBatchCacheStoreThatThrows();
+    $queued = recordQueuedJobs();
+    $queueJob = Mockery::mock(QueueJob::class);
+    $queueJob->shouldReceive('attempts')->andReturn(1);
+    $queueJob->shouldReceive('release')->andReturnUsing(fn (): never => throw new RuntimeException('the queue is down'));
+    $job = (new HandleErrorJob(['message' => 'boom']))->setJob($queueJob);
+
+    try {
+        $job->handle(new RanetraceBatchBuffer);
+        $thrown = null;
+    } catch (RuntimeException $exception) {
+        $thrown = $exception;
+        report($exception);
+    }
+
+    expect($thrown?->getMessage())->toBe('the queue is down')
+        ->and($queued->getArrayCopy())->toBe([]);
+});
+
+test('a job of the application that fails is still captured, as an error and as a log', function (): void {
+    DatabaseTables::useCacheStore();
+    $queued = recordQueuedJobs();
+
+    dispatch(function (): never {
+        throw new RuntimeException('the application\'s job broke');
+    });
+
+    expect(drainQueue($queued))->toMatchArray([HandleErrorJob::class => 1, HandleLogJob::class => 1])
+        ->and(onlyBufferedItem('errors')['message'])->toBe('the application\'s job broke');
+});
+
+test('a capture job that keeps failing ends in the application\'s failed jobs, once', function (): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    $failed = [];
+    Event::listen(JobFailed::class, function (JobFailed $event) use (&$failed): void {
+        $failed[] = $event->job->resolveName();
+    });
+
+    HandleErrorJob::dispatch(['message' => 'boom']);
+    drainQueue(new ArrayObject);
+
+    expect($failed)->toBe([HandleErrorJob::class]);
+});
+
+test('an error the cache store takes on a later attempt is buffered once', function (): void {
+    DatabaseTables::useCacheStore();
+    Schema::rename('cache_locks', 'cache_locks_missing');
+
+    HandleErrorJob::dispatch(['message' => 'boom']);
+    drainQueue(new ArrayObject, passes: 1);
+    Schema::rename('cache_locks_missing', 'cache_locks');
+    drainQueue(new ArrayObject);
+
+    expect(onlyBufferedItem('errors'))->toBe(['message' => 'boom']);
+});
+
+test('a capture job that fails after the response, on a deferred queue, is not captured', function (): void {
+    DatabaseTables::useCacheStore(hasLocksTable: false);
+    Config::set('queue.connections.deferred', ['driver' => 'deferred']);
+    Config::set('queue.default', 'deferred');
+    $runs = 0;
+    Event::listen(JobProcessing::class, function () use (&$runs): void {
+        $runs++;
+    });
+
+    report(new RuntimeException('the application broke'));
+    for ($pass = 0; $pass < 5; $pass++) {
+        app(DeferredCallbackCollection::class)->invoke();
+    }
+
+    // One for the error and one for the log line the handler wrote about it.
+    expect($runs)->toBe(2);
+});

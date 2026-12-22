@@ -74,6 +74,13 @@ class RanetraceLogHandler extends AbstractProcessingHandler
             return;
         }
 
+        // What ends one of the package's own jobs is logged by the host's
+        // exception handler. Captured, it would queue the next job.
+        $exception = $record->context['exception'] ?? null;
+        if ($exception instanceof Throwable && Ranetrace::isOwnJobFailure($exception)) {
+            return;
+        }
+
         $logData = (new LogItemBuilder(CoreConfig::make(), Core::scrubber()))->build(
             $record->level->name,
             $record->message,

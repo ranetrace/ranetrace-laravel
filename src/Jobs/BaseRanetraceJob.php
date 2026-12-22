@@ -8,7 +8,9 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Str;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
@@ -30,10 +32,17 @@ abstract class BaseRanetraceJob implements ShouldQueue
     protected const int BUFFER_RETRY_DELAY = 5;
 
     /**
-     * Total attempts for a capture job. Lets bufferOrRelease() re-queue an item
-     * a couple of times when the buffer does not take it, instead of dropping
-     * it on the first miss. Bounded so a permanently stuck lock cannot loop a
-     * job forever.
+     * The most characters of an exception's message the internal log gets. The
+     * message of a failed query holds every value it was to write, which for a
+     * `database` cache store is the whole buffer.
+     */
+    protected const int MAX_LOGGED_MESSAGE_LENGTH = 1000;
+
+    /**
+     * Total attempts for a capture job. Lets it re-queue an item a couple of
+     * times when the buffer does not take it, instead of dropping it on the
+     * first miss. Bounded so a permanently stuck lock or a broken cache store
+     * cannot loop a job forever.
      */
     public int $tries = 3;
 
@@ -56,6 +65,35 @@ abstract class BaseRanetraceJob implements ShouldQueue
     abstract protected function getAllowedKeys(): array;
 
     /**
+     * Hand the captured item to the buffer. May throw: handle() catches.
+     * Nothing is sent from here, the batch job does that.
+     */
+    abstract protected function capture(RanetraceBatchBuffer $buffer): void;
+
+    /**
+     * Buffer the captured item, and let no failure out to a queue worker. The
+     * worker reports what leaves a job through the application's exception
+     * handler and log. Ranetrace captures from both, and that item's own job
+     * would fail for the same reason, such as a cache store without its
+     * locks table.
+     *
+     * A job that runs at once throws to the code that captured the item, which
+     * catches it: the JavaScript error endpoint answers with a 500 by it.
+     */
+    public function handle(RanetraceBatchBuffer $buffer): void
+    {
+        try {
+            $this->capture($buffer);
+        } catch (Throwable $exception) {
+            if ($this->job === null || $this->job instanceof SyncJob) {
+                throw $exception;
+            }
+
+            $this->releaseOrFail($exception);
+        }
+    }
+
+    /**
      * Handle job failure after all retries exhausted.
      * Logs to 'ranetrace_internal' channel to prevent infinite error loops (never logs to Ranetrace).
      */
@@ -63,8 +101,29 @@ abstract class BaseRanetraceJob implements ShouldQueue
     {
         InternalLogger::critical('Ranetrace job failed after all retries', [
             'job_class' => static::class,
-            'exception' => $exception->getMessage(),
+            'exception' => Str::limit($exception->getMessage(), self::MAX_LOGGED_MESSAGE_LENGTH),
         ]);
+    }
+
+    /**
+     * Try again while attempts are left, as for an item the buffer did not
+     * take. After the last one the job fails without throwing, so it is in the
+     * application's failed jobs, where `queue:retry` finds it.
+     */
+    protected function releaseOrFail(Throwable $exception): void
+    {
+        if ($this->attempts() >= $this->tries) {
+            $this->fail($exception);
+
+            return;
+        }
+
+        InternalLogger::warning('Ranetrace job failed and is tried again', [
+            'job_class' => static::class,
+            'exception' => Str::limit($exception->getMessage(), self::MAX_LOGGED_MESSAGE_LENGTH),
+        ]);
+
+        $this->release(self::BUFFER_RETRY_DELAY);
     }
 
     /**
