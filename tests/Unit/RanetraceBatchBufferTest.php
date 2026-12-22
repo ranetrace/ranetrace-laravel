@@ -250,6 +250,24 @@ test('addItems returns false and adds nothing when the cache lock cannot be acqu
     $lock->release();
 });
 
+test('an add waits a second for the lock when the configured wait is no number, and not at all when it is zero', function (mixed $configured, int $millisecondsWaited): void {
+    $this->freezeTime();
+    Sleep::fake(syncWithCarbon: true);
+    Config::set('ranetrace.batch.lock_wait', $configured);
+    Cache::store('array')->lock('ranetrace:buffer:events:lock', 10)->acquire();
+    $start = now();
+
+    (new RanetraceBatchBuffer)->addItem('events', ['event_name' => 'contended']);
+
+    expect((int) $start->diffInMilliseconds(now()))->toBe($millisecondsWaited);
+})->with([
+    // The lock tries every 250 ms and gives up before a try past the wait.
+    'blank' => ['', 750],
+    'null' => [null, 750],
+    'text' => ['soon', 750],
+    'zero' => ['0', 0],
+]);
+
 test('getItems returns an empty array when the cache lock cannot be acquired', function (): void {
     Config::set('ranetrace.batch.lock_wait', 0);
     $buffer = new RanetraceBatchBuffer;

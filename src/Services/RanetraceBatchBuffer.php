@@ -65,7 +65,7 @@ class RanetraceBatchBuffer
     public function __construct()
     {
         $this->cacheDriver = BatchConfig::cacheStoreName();
-        $this->lockWait = (float) config('ranetrace.batch.lock_wait', 1);
+        $this->lockWait = BatchConfig::lockWaitSeconds();
     }
 
     /**

@@ -20,8 +20,8 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * The batch pipeline's cache store, its buffer size, its request timeouts and
- * the queues Ranetrace jobs go to, read in one place.
+ * The batch pipeline's cache store, its buffer size, its lock wait, its request
+ * timeouts and the queues Ranetrace jobs go to, read in one place.
  *
  * `ranetrace.batch.cache_driver` names the store the buffers, pauses, drain
  * timestamps, capture throttle and beacon marks all live in, so every reader
@@ -48,6 +48,8 @@ final class BatchConfig
     ];
 
     private const int DEFAULT_MAX_BUFFER_SIZE = 5000;
+
+    private const float DEFAULT_LOCK_WAIT_SECONDS = 1.0;
 
     private const int DEFAULT_TIMEOUT_SECONDS = 10;
 
@@ -102,6 +104,18 @@ final class BatchConfig
     public static function maxBufferSize(): int
     {
         return self::numberAboveZero('ranetrace.batch.max_buffer_size') ?? self::DEFAULT_MAX_BUFFER_SIZE;
+    }
+
+    /**
+     * Seconds to wait for a buffer's lock. Zero does not wait at all, so a value
+     * that is not a number, such as a blank variable, may not be cast to it: it
+     * means the default.
+     */
+    public static function lockWaitSeconds(): float
+    {
+        $configured = config('ranetrace.batch.lock_wait');
+
+        return is_numeric($configured) ? (float) $configured : self::DEFAULT_LOCK_WAIT_SECONDS;
     }
 
     /**
