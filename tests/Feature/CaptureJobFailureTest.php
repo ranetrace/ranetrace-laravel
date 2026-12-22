@@ -8,6 +8,8 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobQueued;
+use Illuminate\Queue\Jobs\Job;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Config;
@@ -74,6 +76,34 @@ function recordQueuedJobs(): ArrayObject
     });
 
     return $queued;
+}
+
+/**
+ * A job of a queue driver of the application's own, which runs $run.
+ */
+class QueueJobWithBody extends Job implements QueueJob
+{
+    public function __construct(private readonly string $body, private readonly Closure $run) {}
+
+    public function getJobId(): string
+    {
+        return 'id';
+    }
+
+    public function getRawBody(): string
+    {
+        return $this->body;
+    }
+
+    public function attempts(): int
+    {
+        return 1;
+    }
+
+    public function fire(): void
+    {
+        ($this->run)();
+    }
 }
 
 test('without a locks table a reported error queues one job, not a job per failure', function (): void {
@@ -258,4 +288,47 @@ test('a capture job that fails after the response, on a deferred queue, is not c
 
     // One for the error and one for the log line the handler wrote about it.
     expect($runs)->toBe(2);
+});
+
+test('an error, an event and a log line are captured inside a queue job whose body is no Laravel payload', function (): void {
+    $queued = recordQueuedJobs();
+
+    (new QueueJobWithBody('plain text', function (): void {
+        Ranetrace::report(new RuntimeException('the application broke'));
+        Ranetrace::trackEvent('order_placed');
+        Log::channel('ranetrace')->error('the application logged');
+    }))->fire();
+
+    expect($queued->getArrayCopy())->toBe([HandleErrorJob::class, HandleEventJob::class, HandleLogJob::class]);
+});
+
+test('a queue job whose body is no Laravel payload does not hide the one of ours it runs in', function (): void {
+    $queued = recordQueuedJobs();
+    $unreadable = new QueueJobWithBody('plain text', fn () => Ranetrace::trackEvent('job_failed'));
+    $ours = (string) json_encode(['displayName' => HandleErrorJob::class, 'job' => 'Illuminate\\Queue\\CallQueuedHandler@call']);
+
+    (new QueueJobWithBody($ours, $unreadable->fire(...)))->fire();
+
+    expect($queued->getArrayCopy())->toBe([]);
+});
+
+test('an exception about a queue job whose body is no Laravel payload is judged by its trace', function (): void {
+    $attemptedTooOften = function (): MaxAttemptsExceededException {
+        $exception = new MaxAttemptsExceededException('attempted too many times');
+        $exception->job = new QueueJobWithBody('plain text', fn () => null);
+
+        return $exception;
+    };
+    $buffer = Mockery::mock(RanetraceBatchBuffer::class);
+    $buffer->shouldReceive('addItem')->andReturnUsing(fn (): never => throw $attemptedTooOften());
+
+    try {
+        (new HandleErrorJob(['message' => 'boom']))->handle($buffer);
+        $thrownInOurJob = null;
+    } catch (MaxAttemptsExceededException $exception) {
+        $thrownInOurJob = $exception;
+    }
+
+    expect(Ranetrace::isOwnJobFailure($attemptedTooOften()))->toBeFalse()
+        ->and(Ranetrace::isOwnJobFailure($thrownInOurJob))->toBeTrue();
 });

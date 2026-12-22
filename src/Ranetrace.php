@@ -81,7 +81,7 @@ class Ranetrace
      */
     public static function isOwnJobFailure(Throwable $exception): bool
     {
-        if ($exception instanceof MaxAttemptsExceededException && self::isOwnJobClass((string) $exception->job?->resolveName())) {
+        if ($exception instanceof MaxAttemptsExceededException && self::isOwnQueueJob($exception->job)) {
             return true;
         }
 
@@ -108,7 +108,7 @@ class Ranetrace
         return array_any(
             debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS),
             fn (array $frame): bool => self::isOwnJobClass($frame['class'] ?? '')
-                || (($frame['object'] ?? null) instanceof Job && self::isOwnJobClass((string) $frame['object']->resolveName())),
+                || self::isOwnQueueJob($frame['object'] ?? null),
         );
     }
 
@@ -231,6 +231,20 @@ class Ranetrace
     private static function isOwnJobClass(string $class): bool
     {
         return str_starts_with($class, __NAMESPACE__.'\\Jobs\\');
+    }
+
+    /**
+     * Whether $job is the queue's job object of one of the package's own jobs.
+     * One whose name cannot be read is not: a queue driver of the
+     * application's own may take jobs whose body is no Laravel payload.
+     */
+    private static function isOwnQueueJob(mixed $job): bool
+    {
+        try {
+            return $job instanceof Job && self::isOwnJobClass((string) $job->resolveName());
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**
