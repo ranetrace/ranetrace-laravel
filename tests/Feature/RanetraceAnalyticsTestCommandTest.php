@@ -234,3 +234,16 @@ test('ranetrace:test-analytics lists the data center filter last among the bot f
         ->and($output)->toContain("Drops visits from the cloud data center networks on Ranetrace's list")
         ->and(mb_strpos($output, 'Drops visits from'))->toBeGreaterThan(mb_strpos($output, 'Requests scored as "bot" are excluded'));
 });
+
+test('ranetrace:test-analytics names the throttle window the middleware uses', function (mixed $configured, string $shown): void {
+    Config::set('ranetrace.website_analytics.throttle_seconds', $configured);
+
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toMatch('/Throttle\s*\|\s*'.preg_quote($shown, '/').'\s*\|/');
+})->with([
+    'a number' => ['60', '60 seconds'],
+    'blank' => ['', '30 seconds'],
+    'zero' => ['0', 'Off, every view counts'],
+]);

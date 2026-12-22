@@ -73,6 +73,9 @@ return [
             'min_length' => env('RANETRACE_WEBSITE_ANALYTICS_UA_MIN_LENGTH', 10),
             'max_length' => env('RANETRACE_WEBSITE_ANALYTICS_UA_MAX_LENGTH', 1000),
         ],
+
+        // Views of one path by one visitor within this many seconds count as
+        // one visit. 0 or less counts every view.
         'throttle_seconds' => env('RANETRACE_WEBSITE_ANALYTICS_THROTTLE_SECONDS', 30),
 
         // Minimum human-probability score (0-100) a request must reach to be

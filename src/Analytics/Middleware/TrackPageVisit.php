@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Str;
 use Jaybizzle\CrawlerDetect\CrawlerDetect;
+use Ranetrace\Laravel\Analytics\AnalyticsConfig;
 use Ranetrace\Laravel\Analytics\BotSignals;
 use Ranetrace\Laravel\Analytics\Contracts\RequestFilter;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
@@ -310,13 +311,15 @@ class TrackPageVisit
             $visitData['path']
         );
 
-        $throttleSeconds = config('ranetrace.website_analytics.throttle_seconds', 30);
+        // A store refuses to add a key that has already expired, so a window of
+        // zero has to skip the throttle rather than reach it.
+        $throttleSeconds = AnalyticsConfig::throttleSeconds();
 
-        $throttleStore = BatchConfig::cacheStore();
-
-        if ($throttleStore->add($cacheKey, true, now()->addSeconds($throttleSeconds))) {
-            $this->dispatchVisit($request, $visitData);
+        if ($throttleSeconds > 0 && ! BatchConfig::cacheStore()->add($cacheKey, true, now()->addSeconds($throttleSeconds))) {
+            return;
         }
+
+        $this->dispatchVisit($request, $visitData);
     }
 
     /**

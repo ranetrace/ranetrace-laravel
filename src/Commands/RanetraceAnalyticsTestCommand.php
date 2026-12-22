@@ -7,6 +7,7 @@ namespace Ranetrace\Laravel\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Ranetrace\Laravel\Analytics\AnalyticsConfig;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
@@ -53,6 +54,8 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->info('🔍 Ranetrace website analytics test');
         $this->newLine();
 
+        $throttleSeconds = AnalyticsConfig::throttleSeconds();
+
         // Display current configuration
         $this->line('📋 <fg=cyan>Current configuration:</>');
         $this->table(
@@ -62,7 +65,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Queue enabled', config('ranetrace.website_analytics.queue', true) ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.website_analytics')],
                 ['Timeout', config('ranetrace.website_analytics.timeout', 10).' seconds'],
-                ['Throttle', config('ranetrace.website_analytics.throttle_seconds', 30).' seconds'],
+                ['Throttle', $throttleSeconds > 0 ? $throttleSeconds.' seconds' : 'Off, every view counts'],
                 ['User agent min length', config('ranetrace.website_analytics.user_agent.min_length', 10)],
                 ['User agent max length', config('ranetrace.website_analytics.user_agent.max_length', 1000)],
                 ['Excluded paths', count(config('ranetrace.website_analytics.excluded_paths', [])).' path(s)'],

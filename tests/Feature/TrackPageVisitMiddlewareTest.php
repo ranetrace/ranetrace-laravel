@@ -237,6 +237,42 @@ test('it keeps throttling across a minute boundary within the throttle window', 
     $this->travelBack();
 });
 
+test('the throttle window follows a number set in the environment, which arrives as a string, and is 30 seconds for anything else', function (mixed $configured, int $seconds): void {
+    Bus::fake();
+    $this->freezeTime();
+    config(['ranetrace.website_analytics.throttle_seconds' => $configured]);
+
+    visitFrom('203.0.113.7');
+    $this->travel($seconds - 1)->seconds();
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    $this->travel(1)->seconds();
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
+})->with([
+    'a numeric string' => ['60', 60],
+    'blank' => ['', 30],
+    'null' => [null, 30],
+    'text' => ['soon', 30],
+]);
+
+test('a throttle window of zero or less counts every view', function (mixed $configured): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.throttle_seconds' => $configured]);
+
+    visitFrom('203.0.113.7');
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
+})->with([
+    'zero from the environment' => ['0'],
+    'zero' => [0],
+    'a negative number' => ['-5'],
+]);
+
 test('it does not track when analytics is disabled', function (): void {
     config(['ranetrace.website_analytics.enabled' => false]);
 
