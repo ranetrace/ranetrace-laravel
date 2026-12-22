@@ -3,18 +3,16 @@ name: ranetrace-worker
 description: >-
   Set up, schedule and troubleshoot the Ranetrace worker (ranetrace:work) that
   flushes buffered errors, events, logs, analytics and JavaScript errors to the
-  API. Use when buffers grow without draining, features show as paused,
-  nothing reaches Ranetrace, or Ranetrace says the application stopped
-  reporting.
+  API. Use when scheduling the worker, or when buffers grow without draining,
+  features show as paused, nothing reaches Ranetrace, or Ranetrace says the
+  application stopped reporting.
 ---
 
 # Ranetrace worker
 
-## When to use this skill
-
-Use this skill when setting up, scheduling, or troubleshooting the Ranetrace worker (`ranetrace:work`). This is the command that flushes all buffered data (errors, events, logs, page visits, JavaScript errors) to the Ranetrace API. Without it running on a schedule, no data leaves the application.
-
 ## Running the worker
+
+`ranetrace:work` sends all buffered data to the Ranetrace API. Without it running on a schedule, no data leaves the application.
 
 ```bash
 # Process all feature types
