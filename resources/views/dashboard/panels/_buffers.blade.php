@@ -1,3 +1,4 @@
+@use('Ranetrace\Laravel\Services\RanetraceBatchBuffer')
 @php
     $buffers = $status['buffers']['features'] ?? [];
     $max = (int) ($status['buffers']['max_per_feature'] ?? 0);
@@ -51,7 +52,7 @@
         @endif
 
         <div class="rt-footnote">
-            Capacity {{ number_format($max) }} items/feature · oldest items drop on overflow.
+            Capacity {{ number_format($max) }} items or {{ round(RanetraceBatchBuffer::MAX_BUFFER_BYTES / 1_000_000, 1) }} MB/feature · oldest items drop on overflow.
         </div>
     </div>
 </section>

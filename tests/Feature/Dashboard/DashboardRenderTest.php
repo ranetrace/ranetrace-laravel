@@ -67,6 +67,13 @@ test('the pauses panel shows the time left in the units the status command uses'
         ->toContain('<span class="rt-kv__val">2h 5m</span>');
 });
 
+test('the buffers panel names both limits of a buffer', function (): void {
+    Config::set('ranetrace.batch.max_buffer_size', 1500);
+
+    expect($this->get('/ranetrace')->assertOk()->getContent())
+        ->toContain('Capacity 1,500 items or '.(RanetraceBatchBuffer::MAX_BUFFER_BYTES / 1_000_000).' MB/feature');
+});
+
 test('the checks panel renders remediation text for a failing check', function (): void {
     Config::set('ranetrace.key', null);
 
