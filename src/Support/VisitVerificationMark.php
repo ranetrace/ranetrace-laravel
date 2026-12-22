@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Support;
 
 use Illuminate\Contracts\Cache\Repository;
+use Throwable;
 
 /**
  * The one cache key the human-verification beacon writes and the delayed page
@@ -56,14 +57,26 @@ final class VisitVerificationMark
     }
 
     /**
-     * Read a view token's mark and forget it in one call.
-     *
-     * The mark exists for exactly one job run, so pulling it keeps the store
-     * from carrying a key per page view for the rest of its TTL.
+     * Whether a view token was marked. Reading leaves the mark in place, so a
+     * job that is retried before its visit is buffered finds it again.
      */
-    public static function pull(string $token): bool
+    public static function isMarked(string $token): bool
     {
-        return (bool) self::store()->pull(self::key($token), false);
+        return (bool) self::store()->get(self::key($token), false);
+    }
+
+    /**
+     * Forget a view token's mark once its visit is buffered, so the store does
+     * not carry a key per page view for the rest of its TTL. A store that
+     * fails here costs nothing, because the mark expires by itself, while a
+     * throw would retry the job and buffer the visit a second time.
+     */
+    public static function forget(string $token): void
+    {
+        try {
+            self::store()->forget(self::key($token));
+        } catch (Throwable) {
+        }
     }
 
     /**

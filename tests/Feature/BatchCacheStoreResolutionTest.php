@@ -59,7 +59,7 @@ test('an unset batch cache driver keeps the beacon mark in the app default store
     VisitVerificationMark::put('view-token');
 
     expect(Cache::store('array')->has(VisitVerificationMark::key('view-token')))->toBeTrue()
-        ->and(VisitVerificationMark::pull('view-token'))->toBeTrue();
+        ->and(VisitVerificationMark::isMarked('view-token'))->toBeTrue();
 })->with('unset batch values');
 
 test('a page visit with an unset batch cache driver is throttled and scored in the app default store', function (?string $unsetValue): void {

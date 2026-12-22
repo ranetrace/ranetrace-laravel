@@ -30,8 +30,8 @@ class HandlePageVisitJob extends BaseRanetraceJob
      * `view_token`, `verified_human = false` and `held_until`, the unix time
      * its hold ends. This job is delayed until then, so by the time it runs
      * the beacon has either marked that token or it never will, and the mark
-     * decides the flag. `pull()` reads and forgets in one call, because the
-     * mark exists for exactly this one run.
+     * decides the flag. The mark is forgotten only once the visit is in the
+     * buffer: a run that releases the job leaves it for the next attempt.
      *
      * Three outcomes:
      *
@@ -60,9 +60,10 @@ class HandlePageVisitJob extends BaseRanetraceJob
     public function handle(RanetraceBatchBuffer $buffer): void
     {
         $visitData = $this->visitData;
+        $viewToken = isset($visitData['view_token']) ? (string) $visitData['view_token'] : null;
 
-        if (isset($visitData['view_token'])) {
-            $isMarked = VisitVerificationMark::pull((string) $visitData['view_token']);
+        if ($viewToken !== null) {
+            $isMarked = VisitVerificationMark::isMarked($viewToken);
             $ranBeforeHoldEnded = isset($visitData['held_until'])
                 && now()->getTimestamp() < (int) $visitData['held_until'];
 
@@ -80,7 +81,11 @@ class HandlePageVisitJob extends BaseRanetraceJob
         $payload = $this->filterPayload($visitData);
 
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, $payload);
+        $isBuffered = $this->bufferOrRelease($buffer, $payload);
+
+        if ($isBuffered && $viewToken !== null) {
+            VisitVerificationMark::forget($viewToken);
+        }
     }
 
     protected function bufferType(): string

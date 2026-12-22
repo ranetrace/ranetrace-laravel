@@ -85,20 +85,23 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * retry.
      *
      * @param  array<string, mixed>|null  $payload
+     * @return bool True when the item is in the buffer.
      */
-    protected function bufferOrRelease(RanetraceBatchBuffer $buffer, ?array $payload): void
+    protected function bufferOrRelease(RanetraceBatchBuffer $buffer, ?array $payload): bool
     {
         if ($payload === null) {
-            return;
+            return false;
         }
 
         if ($buffer->addItem($this->bufferType(), $payload)) {
-            return;
+            return true;
         }
 
         if ($this->attempts() < $this->tries) {
             $this->release(self::BUFFER_RETRY_DELAY);
         }
+
+        return false;
     }
 
     /**

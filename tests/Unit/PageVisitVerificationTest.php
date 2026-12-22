@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Str;
@@ -43,8 +44,45 @@ test('a marked view is buffered as verified, and the mark is consumed', function
     expect($payload['verified_human'])->toBeTrue()
         // The token is a local correlation handle: it must never reach the wire.
         ->and($payload)->not->toHaveKey('view_token')
-        // Read and forget in one call, so a mark is not left behind per page view.
+        // A mark is not left behind per page view.
         ->and(Cache::store('array')->has(VisitVerificationMark::key($token)))->toBeFalse();
+});
+
+test('a marked view whose first attempt could not be buffered is still verified on the retry', function (): void {
+    Config::set('ranetrace.batch.lock_wait', 0);
+    $token = (string) Str::uuid();
+    VisitVerificationMark::put($token);
+    $visitData = ['path' => '/pricing', 'verified_human' => false, 'view_token' => $token];
+
+    $lock = Cache::store('array')->lock('ranetrace:buffer:page_visits:lock', 10);
+    $lock->acquire();
+    $firstAttempt = (new HandlePageVisitJob($visitData))->withFakeQueueInteractions();
+    $firstAttempt->handle(new RanetraceBatchBuffer);
+    $firstAttempt->assertReleased();
+    $lock->release();
+
+    expect(bufferedPageVisit($visitData)['verified_human'])->toBeTrue()
+        ->and(Cache::store('array')->has(VisitVerificationMark::key($token)))->toBeFalse();
+});
+
+test('a store that fails while the mark is forgotten does not fail the job, whose retry would buffer the visit twice', function (): void {
+    $token = (string) Str::uuid();
+    Cache::extend('ranetrace-forget-throws', fn () => Cache::repository(new class extends ArrayStore
+    {
+        public function forget($key): bool
+        {
+            return str_starts_with($key, 'ranetrace:visit_verified:')
+                ? throw new RuntimeException('cache backend unavailable')
+                : parent::forget($key);
+        }
+    }));
+    Config::set('cache.stores.forget-throws', ['driver' => 'ranetrace-forget-throws']);
+    Config::set('ranetrace.batch.cache_driver', 'forget-throws');
+    VisitVerificationMark::put($token);
+
+    expectNoThrow(fn () => (new HandlePageVisitJob(['path' => '/pricing', 'view_token' => $token]))->handle(new RanetraceBatchBuffer));
+
+    expect((new RanetraceBatchBuffer)->count('page_visits'))->toBe(1);
 });
 
 test('an unmarked view is buffered as unverified', function (): void {
