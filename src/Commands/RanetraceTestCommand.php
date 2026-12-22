@@ -245,7 +245,7 @@ class RanetraceTestCommand extends Command
         }
 
         if (! config('ranetrace.enabled', true)) {
-            $this->warn('RANETRACE_ENABLED is false, so nothing is captured or sent.');
+            $this->warn('RANETRACE_ENABLED is false, so nothing new is captured and this test sends nothing.');
             $this->error(TestResult::closingLine(false));
 
             return self::FAILURE;

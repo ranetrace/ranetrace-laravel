@@ -272,7 +272,7 @@ test('with the master switch off nothing is sent and the test fails', function (
     [$exitCode, $output] = artisanRun('ranetrace:test');
 
     expect($exitCode)->toBe(1)
-        ->and($output)->toContain("RANETRACE_ENABLED is false, so nothing is captured or sent.\nNothing was accepted.\n")
+        ->and($output)->toContain("RANETRACE_ENABLED is false, so nothing new is captured and this test sends nothing.\nNothing was accepted.\n")
         ->not->toContain('Test error and test event');
 
     Http::assertNothingSent();
