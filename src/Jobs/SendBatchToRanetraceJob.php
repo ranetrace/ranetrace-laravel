@@ -51,9 +51,10 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     protected const int MAX_BATCH_BYTES = 4_500_000;
 
     /**
-     * Total attempts: 1 initial + 3 retries. Combined with backoff() of
-     * 60/300/900s this produces the 21-minute retry window mandated by
-     * client-response-handling.md.
+     * Total attempts: 1 initial + 3 retries. With the backoff() of 60/300/900s
+     * they span 21 minutes, after which the job takes the pause that
+     * `contract/responses.json` in `ranetrace/ranetrace-php` gives a transient
+     * failure.
      */
     public int $tries = 4;
 

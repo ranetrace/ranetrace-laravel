@@ -19,8 +19,8 @@ use Ranetrace\Php\Contract\WireContract;
  * under, which headers travel with it, how much of it may travel at once, and
  * what the client does with each answer.
  *
- * The paths and wrapper keys are inline strings in RanetraceApiClient, so the
- * assertions drive the real batch job rather than reading those strings back:
+ * The paths and wrapper keys come from the endpoint table in Support\Endpoints.
+ * The assertions drive the real batch job rather than reading that table back:
  * that way the buffer type string, the endpoint and the wrapper key are checked
  * as one chain, which is how a mismatch actually reaches production.
  */
