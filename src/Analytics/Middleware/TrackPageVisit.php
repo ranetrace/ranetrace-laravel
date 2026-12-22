@@ -225,10 +225,8 @@ class TrackPageVisit
             return;
         }
 
-        foreach (BotSignals::SUSPICIOUS_USER_AGENT_PATTERNS as $pattern) {
-            if (mb_stripos($userAgent, $pattern, encoding: 'UTF-8') !== false) {
-                return;
-            }
+        if (BotSignals::suspiciousPatternIn($userAgent) !== null) {
+            return;
         }
 
         // CrawlerDetect is cached per-worker: its internal data structures

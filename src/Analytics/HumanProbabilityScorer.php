@@ -124,12 +124,10 @@ class HumanProbabilityScorer
         }
 
         // Check for suspicious patterns (shared with the page-visit middleware)
-        foreach (BotSignals::SUSPICIOUS_USER_AGENT_PATTERNS as $pattern) {
-            if (mb_stripos($userAgent, $pattern, encoding: 'UTF-8') !== false) {
-                $this->reasons[] = "User agent contains suspicious term: {$pattern}";
-                $score += self::DEFAULT_WEIGHTS['user_agent_suspicious'];
-                break;
-            }
+        $suspiciousPattern = BotSignals::suspiciousPatternIn($userAgent);
+        if ($suspiciousPattern !== null) {
+            $this->reasons[] = "User agent contains suspicious term: {$suspiciousPattern}";
+            $score += self::DEFAULT_WEIGHTS['user_agent_suspicious'];
         }
 
         // Check for browser fingerprint structure

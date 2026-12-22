@@ -501,6 +501,19 @@ test('it filters AI bot user agents', function (): void {
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
+test('it tracks a Cubot phone, whose brand name contains bot, and filters a bot that names one', function (): void {
+    Bus::fake();
+    $cubotPhone = 'Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Mobile Safari/537.36';
+
+    visitFrom('203.0.113.7', ['User-Agent' => $cubotPhone.' (compatible; ExampleBot/1.0)']);
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7', ['User-Agent' => $cubotPhone]);
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
+});
+
 test('it filters headless browser user agents', function (): void {
     Bus::fake();
 

@@ -40,6 +40,20 @@ test('it scores suspicious user agents as bot', function (): void {
     }
 });
 
+test('it does not take a Cubot phone for a bot, and still takes a bot that names one', function (): void {
+    $cubotPhone = 'Mozilla/5.0 (Linux; Android 13; CUBOT P80) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Mobile Safari/537.36';
+    $reasonsFor = static function (string $userAgent): array {
+        $request = Illuminate\Http\Request::create('/', 'GET');
+        $request->headers->set('User-Agent', $userAgent);
+        $request->server->set('REMOTE_ADDR', '127.0.0.1');
+
+        return HumanProbabilityScorer::score($request)['reasons'];
+    };
+
+    expect($reasonsFor($cubotPhone))->not->toContain('User agent contains suspicious term: bot')
+        ->and($reasonsFor($cubotPhone.' (compatible; ExampleBot/1.0)'))->toContain('User agent contains suspicious term: bot');
+});
+
 test('it penalizes missing user agent', function (): void {
     $request = Illuminate\Http\Request::create('/', 'GET');
     $request->headers->remove('User-Agent');
