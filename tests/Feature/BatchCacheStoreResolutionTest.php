@@ -15,6 +15,7 @@ use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
+use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\VisitVerificationMark;
 
@@ -44,6 +45,30 @@ test('an unset batch cache driver buffers into the app default store', function 
         ->and($buffer->count('events'))->toBe(1)
         ->and(Cache::store('array')->get('ranetrace:buffer:events'))->toHaveCount(1);
 })->with('unset batch values');
+
+test('without a setting of its own the package buffers in the store the app uses, whatever the environment says of it', function (?string $cacheStoreVariable): void {
+    // A scheduler and a worker on two machines share the app's store, and not a file.
+    if ($cacheStoreVariable !== null) {
+        $_SERVER['CACHE_STORE'] = $cacheStoreVariable;
+    }
+    Config::set('cache.stores.shared', ['driver' => 'array']);
+    Config::set('cache.default', 'shared');
+
+    registerWithPublishedConfig([]);
+    unset($_SERVER['CACHE_STORE']);
+
+    expect(BatchConfig::cacheStoreName())->toBe('shared')
+        ->and(BatchConfig::cacheStoreIsAppDefault())->toBeTrue();
+})->with(['CACHE_STORE not set' => [null], 'CACHE_STORE not what the app uses' => ['file']]);
+
+test('a store set for the package alone is the one it buffers in', function (): void {
+    $_SERVER['RANETRACE_BATCH_CACHE_DRIVER'] = 'file';
+
+    registerWithPublishedConfig([]);
+    unset($_SERVER['RANETRACE_BATCH_CACHE_DRIVER']);
+
+    expect(BatchConfig::cacheStoreName())->toBe('file');
+});
 
 test('an unset batch cache driver keeps pauses in the app default store', function (?string $unsetValue): void {
     Config::set('ranetrace.batch.cache_driver', $unsetValue);
