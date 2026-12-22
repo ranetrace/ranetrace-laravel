@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Psr\Log\LoggerInterface;
@@ -71,6 +73,28 @@ test('oldestTimestamp returns the first (oldest) buffered item timestamp', funct
     // Draining the oldest item promotes the next one to oldest (FIFO).
     $buffer->getItems('events', 1);
     expect($buffer->oldestTimestamp('events'))->toBe($oldest + 30);
+});
+
+test('summary answers the count and the oldest timestamp of a type from one read', function (): void {
+    $buffer = new RanetraceBatchBuffer;
+
+    $this->freezeTime();
+    $oldest = now()->timestamp;
+    $buffer->addItem('events', ['event_name' => 'first']);
+    $this->travel(30)->seconds();
+    $buffer->addItem('events', ['event_name' => 'second']);
+
+    $reads = 0;
+    Event::listen(function (CacheHit $event) use (&$reads): void {
+        $reads += $event->key === 'ranetrace:buffer:events' ? 1 : 0;
+    });
+
+    expect($buffer->summary('events'))->toBe(['count' => 2, 'oldest' => $oldest])
+        ->and($reads)->toBe(1);
+});
+
+test('summary of an empty buffer has no oldest timestamp', function (): void {
+    expect((new RanetraceBatchBuffer)->summary('events'))->toBe(['count' => 0, 'oldest' => null]);
 });
 
 test('it can clear all items for a type', function (): void {

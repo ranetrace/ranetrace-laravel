@@ -198,29 +198,40 @@ class RanetraceBatchBuffer
      */
     public function count(string $type): int
     {
-        $cacheKey = $this->getCacheKey($type);
-        $buffer = $this->store()->get($cacheKey, []);
-
-        return count($buffer);
+        return $this->summary($type)['count'];
     }
 
     /**
      * Timestamp of the oldest item currently buffered for a type, or null when
-     * the buffer is empty or unreadable. Captured items are appended and drained
-     * from the head, and the send job (one per type at a time) returns what it
-     * took to the head, which is older than anything still buffered, so the
-     * first element is always the oldest. Lets the dashboard
-     * tell a buffer that is simply waiting for its next drain apart from one that
-     * is genuinely stalled.
+     * the buffer is empty.
      */
     public function oldestTimestamp(string $type): ?int
     {
-        $cacheKey = $this->getCacheKey($type);
-        $buffer = $this->store()->get($cacheKey, []);
+        return $this->summary($type)['oldest'];
+    }
 
-        $timestamp = $buffer[0]['timestamp'] ?? null;
+    /**
+     * How many items a type's buffer holds and when its oldest one was
+     * captured, null when it holds none. Each call reads the whole buffer, so
+     * a caller that needs both asks once. The oldest timestamp lets the
+     * dashboard tell a buffer that is waiting for its next drain apart from one
+     * that is stalled.
+     *
+     * Captured items are appended and drained from the head, and the send job
+     * (one per type at a time) returns what it took to the head, which is older
+     * than anything still buffered, so the first item is always the oldest.
+     *
+     * @return array{count: int, oldest: ?int}
+     */
+    public function summary(string $type): array
+    {
+        $buffer = $this->store()->get($this->getCacheKey($type), []);
+        $oldest = $buffer[0]['timestamp'] ?? null;
 
-        return is_numeric($timestamp) ? (int) $timestamp : null;
+        return [
+            'count' => count($buffer),
+            'oldest' => is_numeric($oldest) ? (int) $oldest : null,
+        ];
     }
 
     /**
