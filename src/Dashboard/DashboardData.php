@@ -88,6 +88,12 @@ class DashboardData
     ];
 
     /**
+     * How much of the end of the internal log is read for that feed, so a log
+     * of any size costs the same memory. An older entry is not shown.
+     */
+    public const int LOG_TAIL_BYTES = 256 * 1024;
+
+    /**
      * Number of recent internal-log entries (warning+) surfaced in the feed.
      */
     protected const int LOG_TAIL_LIMIT = 15;
@@ -377,7 +383,7 @@ class DashboardData
 
     /**
      * Most-recent internal-log entries at warning level or above. Reads the
-     * latest daily file written by the `ranetrace_internal` channel; an
+     * end of the latest daily file written by the `ranetrace_internal` channel; an
      * absent/unreadable file yields an empty feed rather than an error.
      *
      * The directory and basename come from that channel's own configured path
@@ -401,9 +407,8 @@ class DashboardData
             }
 
             sort($files); // daily filenames sort chronologically
-            $contents = @file_get_contents((string) end($files));
 
-            return $contents === false ? [] : $this->parseLogTail($contents, $limit);
+            return $this->parseLogTail($this->readLogEnd(end($files)), $limit);
         } catch (Throwable) {
             return [];
         }
@@ -432,6 +437,22 @@ class DashboardData
     protected function surface(string $label, bool $ok, ?string $note = null): array
     {
         return ['label' => $label, 'ok' => $ok, 'note' => $ok ? null : $note];
+    }
+
+    /**
+     * The last LOG_TAIL_BYTES of a log file from the first line that starts
+     * inside them, or an empty string when the file cannot be read.
+     */
+    protected function readLogEnd(string $file): string
+    {
+        // PHP remembers the size of the file it last asked for, and the log
+        // may have grown since.
+        clearstatcache(true, $file);
+
+        $offset = max(0, (int) @filesize($file) - self::LOG_TAIL_BYTES);
+        $contents = (string) @file_get_contents($file, offset: $offset, length: self::LOG_TAIL_BYTES);
+
+        return $offset === 0 ? $contents : (string) mb_strstr($contents, "\n", encoding: '8bit');
     }
 
     /**

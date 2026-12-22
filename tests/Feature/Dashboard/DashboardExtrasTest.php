@@ -74,6 +74,35 @@ test('the internal log tail reads the directory the channel is configured to wri
         ->and($tail[0]['message'])->toContain('written where the channel points');
 });
 
+test('the internal log tail reads only the end of a log larger than that', function (): void {
+    $routineNote = "[2026-01-04 10:00:00] testing.INFO: a routine note\n";
+    file_put_contents(storage_path('logs/ranetrace-internal-2026-01-04.log'), implode('', [
+        "[2026-01-04 09:00:00] testing.ERROR: at the start of the file\n",
+        str_repeat($routineNote, intdiv(DashboardData::LOG_TAIL_BYTES, mb_strlen($routineNote, '8bit')) + 1),
+        "[2026-01-04 11:00:00] testing.WARNING: at the end of the file\n",
+    ]));
+
+    $tail = app(DashboardData::class)->internalLogTail();
+
+    expect(array_column($tail, 'message'))->toBe(['at the end of the file']);
+});
+
+test('the internal log tail shows no line its first byte falls inside of', function (): void {
+    // The tail opens right at an entry quoted inside a longer line, so read as
+    // a line of its own it would pass for one.
+    $quotedEntry = '[2026-01-05 09:00:00] testing.ERROR: quoted inside another line';
+    $lastEntry = "\n[2026-01-05 11:00:00] testing.WARNING: a line of its own\n";
+    $padding = str_repeat('x', DashboardData::LOG_TAIL_BYTES - mb_strlen($quotedEntry.$lastEntry, '8bit'));
+    file_put_contents(
+        storage_path('logs/ranetrace-internal-2026-01-05.log'),
+        '[2026-01-05 10:00:00] testing.INFO: answered '.$quotedEntry.$padding.$lastEntry
+    );
+
+    $tail = app(DashboardData::class)->internalLogTail();
+
+    expect(array_column($tail, 'message'))->toBe(['a line of its own']);
+});
+
 test('a log file left in the shared workbench storage never reaches the tail', function (): void {
     // The Testbench skeleton's storage is shared by every run and is never
     // reset, so what an earlier run left there must not decide what the panel
