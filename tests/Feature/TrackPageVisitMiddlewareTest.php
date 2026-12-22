@@ -29,20 +29,29 @@ test('it tracks page visits for normal requests', function (): void {
 
 test('it does not track crawler visits', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
 
-    $response = $this->withHeaders([
-        'User-Agent' => 'Googlebot/2.1 (+http://www.google.com/bot.html)',
-    ])->get('/');
+    visitFrom('203.0.113.7', ['User-Agent' => 'Googlebot/2.1 (+http://www.google.com/bot.html)']);
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it does not track requests without user agent', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
+    config(['ranetrace.website_analytics.user_agent.min_length' => 0]);
 
-    $response = $this->get('/');
+    visitFrom('203.0.113.7', ['User-Agent' => '']);
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it respects excluded paths configuration', function (): void {
@@ -58,17 +67,17 @@ test('it respects excluded paths configuration', function (): void {
 
     config(['ranetrace.website_analytics.excluded_paths' => ['admin', 'api']]);
 
-    $this->withHeaders([
-        'User-Agent' => 'Mozilla/5.0',
-    ])->get('/admin/dashboard')->assertStatus(200);
+    $this->withHeaders(humanBrowserHeaders())->get('/admin/dashboard')->assertStatus(200);
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 
-    $this->withHeaders([
-        'User-Agent' => 'Mozilla/5.0',
-    ])->get('/api/users')->assertStatus(200);
+    $this->withHeaders(humanBrowserHeaders())->get('/api/users')->assertStatus(200);
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    $this->withHeaders(humanBrowserHeaders())->get('/products')->assertStatus(200);
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it excludes the default paths when a published config omits the key', function (): void {
@@ -124,6 +133,7 @@ test('it tracks allowed paths', function (): void {
 
 test('it filters suspicious user agents', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
 
     $suspiciousAgents = [
         'curl/7.68.0',
@@ -138,10 +148,14 @@ test('it filters suspicious user agents', function (): void {
     ];
 
     foreach ($suspiciousAgents as $agent) {
-        $this->withHeaders(['User-Agent' => $agent])->get('/');
+        visitFrom('203.0.113.7', ['User-Agent' => $agent]);
     }
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it includes human probability score', function (): void {
@@ -337,34 +351,35 @@ test('a user agent length limit set in the environment, which arrives as a strin
 });
 
 test('it does not track when analytics is disabled', function (): void {
-    config(['ranetrace.website_analytics.enabled' => false]);
-
-    // Restart the application to re-register middleware
-    $this->refreshApplication();
-
     Bus::fake();
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    // Switched off after boot, so the middleware is still on the route and has
+    // to read the setting itself.
     config(['ranetrace.website_analytics.enabled' => false]);
+    visitFrom('203.0.113.8');
 
-    $this->withHeaders([
-        'User-Agent' => 'Mozilla/5.0',
-    ])->get('/');
-
-    Bus::assertNotDispatched(HandlePageVisitJob::class);
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
 });
 
 test('it skips internal requests', function (): void {
     Bus::fake();
 
-    $this->withHeaders([
-        'User-Agent' => 'Mozilla/5.0',
-        'X-Client-Mode' => 'passive',
-    ])->get('/');
+    visitFrom('203.0.113.7');
 
-    Bus::assertNotDispatched(HandlePageVisitJob::class);
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    visitFrom('203.0.113.8', ['X-Client-Mode' => 'passive']);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
 });
 
 test('it filters requests without Accept-Language header', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
 
     // Create a request without Accept-Language
     $request = Illuminate\Http\Request::create('/', 'GET');
@@ -383,6 +398,11 @@ test('it filters requests without Accept-Language header', function (): void {
     });
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    $request->headers->set('Accept-Language', 'en-US');
+    $middleware->handle($request, fn () => response('OK'));
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it filters requests with generic Accept header', function (): void {
@@ -538,6 +558,7 @@ test('the queued and the buffered visit carry the raw user agent while the debug
 
 test('it filters AI bot user agents', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
 
     $aiBots = [
         'GPTBot/1.0',
@@ -547,10 +568,14 @@ test('it filters AI bot user agents', function (): void {
     ];
 
     foreach ($aiBots as $bot) {
-        $this->withHeaders(['User-Agent' => $bot])->get('/');
+        visitFrom('203.0.113.7', ['User-Agent' => $bot]);
     }
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it tracks a Cubot phone, whose brand name contains bot, and filters a bot that names one', function (): void {
@@ -598,6 +623,7 @@ test('a blank entry in the excluded paths does not exclude the home page', funct
 
 test('it filters headless browser user agents', function (): void {
     Bus::fake();
+    letEveryScoreThrough();
 
     $headlessBrowsers = [
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/91.0.4472.124 Safari/537.36',
@@ -606,10 +632,14 @@ test('it filters headless browser user agents', function (): void {
     ];
 
     foreach ($headlessBrowsers as $browser) {
-        $this->withHeaders(['User-Agent' => $browser])->get('/');
+        visitFrom('203.0.113.7', ['User-Agent' => $browser]);
     }
 
     Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
 test('it rejects a modern Chrome user agent that sends no client hint headers', function (): void {
@@ -790,6 +820,12 @@ test('it does not track requests carrying the X-Livewire header', function (): v
 });
 
 test('it does not track visits to the package dashboard', function (): void {
+    // Named here because Testbench builds the HTTP kernel at the first request,
+    // which puts the kernel's own `web` group over the one the package added
+    // its middleware to.
+    $this->configOverrides = ['ranetrace.dashboard.middleware' => ['web', TrackPageVisit::class]];
+    $this->reloadApplication();
+
     Bus::fake();
 
     // Gate-denied (non-local env) still reaches the middleware, where capture
@@ -800,7 +836,10 @@ test('it does not track visits to the package dashboard', function (): void {
 });
 
 test('it does not track the dashboard when its path is customized', function (): void {
-    $this->configOverrides = ['ranetrace.dashboard.path' => 'telemetry'];
+    $this->configOverrides = [
+        'ranetrace.dashboard.path' => 'telemetry',
+        'ranetrace.dashboard.middleware' => ['web', TrackPageVisit::class],
+    ];
     $this->reloadApplication();
 
     Bus::fake();
@@ -1295,6 +1334,16 @@ function captureThroughMiddleware(string $uri, string $method = 'GET'): void
         $request,
         fn (): Illuminate\Http\Response => response('OK')
     );
+}
+
+/**
+ * Keep every score, so that a request can only be refused by the check a test
+ * is about. The score takes points off for the same signals, and would refuse
+ * the request when that check is gone.
+ */
+function letEveryScoreThrough(): void
+{
+    config(['ranetrace.website_analytics.min_human_score' => 0]);
 }
 
 /**

@@ -198,20 +198,32 @@ test('a sample rate that is not a number samples nothing out', function (): void
 });
 
 test('it sanitizes breadcrumbs', function (): void {
+    $timestamp = now()->toISOString();
+
     $response = $this->postJson(route('ranetrace.javascript-errors.store'), [
         'message' => 'Test error',
         'url' => 'https://example.com/',
         'breadcrumbs' => [
             [
-                'timestamp' => now()->toISOString(),
+                'timestamp' => $timestamp,
                 'category' => 'user',
                 'message' => 'Button clicked',
-                'data' => ['button_id' => 'test'],
+                'data' => ['button_id' => 'test', 'api_key' => 'live-secret-value'],
+                'injected' => 'a key no breadcrumb has',
             ],
         ],
     ]);
 
     $response->assertStatus(200);
+
+    expect(queuedJavaScriptError()['breadcrumbs'])->toBe([
+        [
+            'timestamp' => $timestamp,
+            'category' => 'user',
+            'message' => 'Button clicked',
+            'data' => ['button_id' => 'test', 'api_key' => '[REDACTED]'],
+        ],
+    ]);
 });
 
 test('it limits breadcrumb count', function (): void {
@@ -234,6 +246,11 @@ test('it limits breadcrumb count', function (): void {
     ]);
 
     $response->assertStatus(200);
+
+    // The last ones, which are nearest to the error.
+    expect(array_column(queuedJavaScriptError()['breadcrumbs'], 'message'))->toBe([
+        'Breadcrumb 16', 'Breadcrumb 17', 'Breadcrumb 18', 'Breadcrumb 19', 'Breadcrumb 20',
+    ]);
 });
 
 test('it includes browser info', function (): void {
@@ -246,9 +263,21 @@ test('it includes browser info', function (): void {
             'viewport_width' => 1200,
             'viewport_height' => 800,
         ],
-    ]);
+    ], humanBrowserHeaders());
 
     $response->assertStatus(200);
+
+    expect(queuedJavaScriptError()['browser_info'])->toBe([
+        'screen_width' => 1920,
+        'screen_height' => 1080,
+        'viewport_width' => 1200,
+        'viewport_height' => 800,
+        'device_memory' => null,
+        'hardware_concurrency' => null,
+        'connection_type' => null,
+        'name' => 'Chrome',
+        'version' => '91',
+    ]);
 });
 
 test('url is required when Referer header is absent', function (): void {
@@ -617,3 +646,13 @@ test('a user whose email accessor throws while email capture is on costs the bro
         ->with('Ranetrace user resolver failed', ['exception' => 'Email column unreadable']);
     $logger->shouldNotHaveReceived('error');
 });
+
+/**
+ * The data of the first report handed to the queue.
+ *
+ * @return array<string, mixed>
+ */
+function queuedJavaScriptError(): array
+{
+    return Bus::dispatched(HandleJavaScriptErrorJob::class)->first()->getErrorData();
+}
