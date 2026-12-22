@@ -99,6 +99,14 @@ class TrackPageVisit
     private const string LISTED_PROXY_WARNING_CLAIM_KEY = 'ranetrace:data_center_ranges:listed_proxy_warned';
 
     /**
+     * Held for an hour after the warning about a request filter that cannot
+     * be used, one for each cause.
+     */
+    private const string MISSING_FILTER_WARNING_CLAIM_KEY = 'ranetrace:request_filter:missing_warned';
+
+    private const string WRONG_FILTER_TYPE_WARNING_CLAIM_KEY = 'ranetrace:request_filter:wrong_type_warned';
+
+    /**
      * Per-worker cache of the CrawlerDetect instance: the library's internal
      * data structures are non-trivial to construct, and the middleware runs on
      * every request. One instance per worker is plenty.
@@ -189,35 +197,18 @@ class TrackPageVisit
             return;
         }
 
-        $excludedPaths = array_map(
-            static fn (mixed $path): string => mb_strtolower((string) $path, encoding: 'UTF-8'),
-            (array) config('ranetrace.website_analytics.excluded_paths')
-        );
-
         // decodedPath(), not path(): the router matches on the rawurldecoded
         // path, so `/%61dmin/users` reaches the `admin` handler while
         // `$request->path()` still reports `%61dmin/users` and would miss the
         // exclusion. Both are already trimmed of a leading slash.
         $firstSegment = mb_strtolower(explode('/', $request->decodedPath())[0], encoding: 'UTF-8');
 
-        if (in_array($firstSegment, $excludedPaths, true)) {
+        if (in_array($firstSegment, AnalyticsConfig::excludedPaths(), true)) {
             return;
         }
 
-        $filterClass = config('ranetrace.website_analytics.request_filter');
-
-        if ($filterClass && class_exists($filterClass)) {
-            $filter = app($filterClass);
-
-            if (! $filter instanceof RequestFilter) {
-                // A misconfigured filter shouldn't crash capture (and the
-                // try/catch would swallow it anyway). Skip it loudly instead.
-                InternalLogger::warning('Configured request_filter does not implement RequestFilter; ignoring it', [
-                    'filter' => $filterClass,
-                ]);
-            } elseif ($filter->shouldSkip($request)) {
-                return;
-            }
+        if ($this->requestFilter()?->shouldSkip($request)) {
+            return;
         }
 
         $userAgentLength = mb_strlen($userAgent, encoding: 'UTF-8');
@@ -238,7 +229,7 @@ class TrackPageVisit
 
         $extraBots = array_merge(
             self::DEFAULT_BOT_USER_AGENTS,
-            (array) config('ranetrace.website_analytics.extra_bot_user_agents', [])
+            AnalyticsConfig::extraBotUserAgents(),
         );
 
         foreach ($extraBots as $botUserAgent) {
@@ -321,6 +312,44 @@ class TrackPageVisit
         }
 
         $this->dispatchVisit($request, $visitData);
+    }
+
+    /**
+     * The host's own request filter, or null when none is configured or the
+     * configured one cannot be used. A filter that cannot be used is reported
+     * rather than thrown: a mistake in it must not cost the visit.
+     */
+    private function requestFilter(): ?RequestFilter
+    {
+        $filterClass = config('ranetrace.website_analytics.request_filter');
+
+        if (! $filterClass) {
+            return null;
+        }
+
+        if (! is_string($filterClass) || ! class_exists($filterClass)) {
+            HourlyWarning::write(
+                self::MISSING_FILTER_WARNING_CLAIM_KEY,
+                'Configured request_filter is not a class that exists; ignoring it',
+                ['filter' => is_string($filterClass) ? $filterClass : get_debug_type($filterClass)],
+            );
+
+            return null;
+        }
+
+        $filter = app($filterClass);
+
+        if (! $filter instanceof RequestFilter) {
+            HourlyWarning::write(
+                self::WRONG_FILTER_TYPE_WARNING_CLAIM_KEY,
+                'Configured request_filter does not implement RequestFilter; ignoring it',
+                ['filter' => $filterClass],
+            );
+
+            return null;
+        }
+
+        return $filter;
     }
 
     /**

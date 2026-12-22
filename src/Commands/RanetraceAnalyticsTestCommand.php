@@ -55,6 +55,7 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->newLine();
 
         $throttleSeconds = AnalyticsConfig::throttleSeconds();
+        $excludedPaths = AnalyticsConfig::excludedPaths();
 
         // Display current configuration
         $this->line('📋 <fg=cyan>Current configuration:</>');
@@ -68,7 +69,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Throttle', $throttleSeconds > 0 ? $throttleSeconds.' seconds' : 'Off, every view counts'],
                 ['User agent min length', AnalyticsConfig::minUserAgentLength()],
                 ['User agent max length', AnalyticsConfig::maxUserAgentLength()],
-                ['Excluded paths', count(config('ranetrace.website_analytics.excluded_paths', [])).' path(s)'],
+                ['Excluded paths', count($excludedPaths).' path(s)'],
                 ['Visitor country from Cloudflare', config('ranetrace.website_analytics.country.enabled', true) ? '✅ Yes' : '❌ No'],
                 ...$this->dataCenterRows(),
             ]
@@ -155,8 +156,7 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->newLine();
 
         // Excluded paths
-        $excludedPaths = config('ranetrace.website_analytics.excluded_paths', []);
-        if (! empty($excludedPaths)) {
+        if ($excludedPaths !== []) {
             $this->line('🚫 <fg=cyan>Excluded paths (visits to these are not tracked):</>');
             foreach ($excludedPaths as $path) {
                 $this->line('   • /'.$path.'/*');

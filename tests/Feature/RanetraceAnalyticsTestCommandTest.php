@@ -247,3 +247,14 @@ test('ranetrace:test-analytics names the throttle window the middleware uses', f
     'blank' => ['', '30 seconds'],
     'zero' => ['0', 'Off, every view counts'],
 ]);
+
+test('ranetrace:test-analytics leaves a blank excluded path out of the list, as the middleware does', function (): void {
+    Config::set('ranetrace.website_analytics.excluded_paths', ['', 'admin']);
+
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('1 path(s)')
+        ->toContain('/admin/*')
+        ->not->toContain('//*');
+});

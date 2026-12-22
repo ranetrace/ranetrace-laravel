@@ -438,6 +438,38 @@ test('it ignores a misconfigured request_filter that does not implement RequestF
     Bus::assertDispatched(HandlePageVisitJob::class);
 });
 
+test('a request_filter that cannot be used is reported at most once an hour, and the visits are captured', function (mixed $filter, string $warning): void {
+    $this->freezeTime();
+    Bus::fake();
+    config(['ranetrace.website_analytics.request_filter' => $filter]);
+    $warnings = static fn (): int => mb_substr_count(internalLogText(), $warning);
+
+    visitFrom('203.0.113.7');
+    visitFrom('203.0.113.8');
+
+    expect($warnings())->toBe(1);
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
+
+    $this->travel(3600)->seconds();
+    visitFrom('203.0.113.9');
+
+    expect($warnings())->toBe(2);
+})->with([
+    'a class that does not exist' => ['App\\Analytics\\MistypedFilter', 'request_filter is not a class that exists'],
+    'a class of the wrong type' => [stdClass::class, 'request_filter does not implement RequestFilter'],
+    'a class and a method' => [['App\\Analytics\\Filter', 'handle'], 'request_filter is not a class that exists'],
+]);
+
+test('a blank request_filter is no filter, and nothing is reported', function (?string $filter): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.request_filter' => $filter]);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
+    expect(internalLogText())->not->toContain('request_filter');
+})->with(['null' => [null], 'empty' => ['']]);
+
 test('the middleware never lets a capture failure 500 the request (failure isolation)', function (): void {
     Bus::fake();
 
@@ -533,6 +565,36 @@ test('it tracks a Cubot phone, whose brand name contains bot, and filters a bot 
 
     Bus::assertDispatched(HandlePageVisitJob::class);
 });
+
+test('a blank entry in the extra bot list matches no visitor, and the entries beside it still do', function (mixed $entries): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.extra_bot_user_agents' => $entries]);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    visitFrom('203.0.113.7', ['User-Agent' => humanBrowserHeaders()['User-Agent'].' CustomMonitor/2']);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+})->with([
+    'empty' => [['', 'custommonitor/']],
+    'whitespace' => [[' ', 'custommonitor/']],
+    'null' => [[null, 'custommonitor/']],
+]);
+
+test('a blank entry in the excluded paths does not exclude the home page', function (?string $blank): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.excluded_paths' => [$blank, 'products']]);
+
+    $this->withHeaders(humanBrowserHeaders())->get('/products')->assertOk();
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class);
+})->with(['empty' => [''], 'null' => [null]]);
 
 test('it filters headless browser user agents', function (): void {
     Bus::fake();

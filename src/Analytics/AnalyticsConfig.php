@@ -8,8 +8,8 @@ namespace Ranetrace\Laravel\Analytics;
  * The page visit settings whose configured value cannot be used as it is, read
  * in one place so `ranetrace:test-analytics` shows what the middleware does.
  *
- * A value from the environment arrives as a string, and one that is left blank
- * or is not a number means the default.
+ * A number from the environment arrives as a string, and one that is left
+ * blank or is not a number means the default.
  */
 final class AnalyticsConfig
 {
@@ -36,6 +36,45 @@ final class AnalyticsConfig
     public static function maxUserAgentLength(): int
     {
         return self::number('user_agent.max_length', 1000);
+    }
+
+    /**
+     * The first path segments whose pages are not counted, in lower case. A
+     * blank entry is left out: it would match the home page, whose first
+     * segment is empty.
+     *
+     * @return list<string>
+     */
+    public static function excludedPaths(): array
+    {
+        return array_map(
+            static fn (string $path): string => mb_strtolower($path, encoding: 'UTF-8'),
+            self::filledStrings('excluded_paths'),
+        );
+    }
+
+    /**
+     * The host's own additions to the bot list. A blank entry is left out: it
+     * is contained in every user agent.
+     *
+     * @return list<string>
+     */
+    public static function extraBotUserAgents(): array
+    {
+        return self::filledStrings('extra_bot_user_agents');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function filledStrings(string $key): array
+    {
+        $entries = array_filter((array) config("ranetrace.website_analytics.{$key}"), is_scalar(...));
+
+        return array_values(array_filter(
+            array_map(strval(...), $entries),
+            static fn (string $entry): bool => mb_trim($entry, encoding: 'UTF-8') !== '',
+        ));
     }
 
     private static function number(string $key, int $default): int
