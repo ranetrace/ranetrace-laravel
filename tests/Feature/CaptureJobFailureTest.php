@@ -48,17 +48,19 @@ beforeEach(function (): void {
 
 /**
  * Run the queue worker until the queue is empty or $passes jobs have run, and
- * return every job that was queued from the moment this file started
- * listening, by class.
+ * return how many jobs of each class {@see recordQueuedJobs()} counted by then.
+ *
+ * @param  ArrayObject<int, class-string>|null  $queued
+ * @return array<class-string, int>
  */
-function drainQueue(ArrayObject $queued, int $passes = 40): array
+function drainQueue(?ArrayObject $queued = null, int $passes = 40): array
 {
     for ($pass = 0; $pass < $passes && Queue::connection('database')->size() > 0; $pass++) {
         app('queue.worker')->runNextJob('database', 'default', new WorkerOptions(sleep: 0));
         test()->travel(1)->minutes();
     }
 
-    return array_count_values($queued->getArrayCopy());
+    return array_count_values($queued?->getArrayCopy() ?? []);
 }
 
 /**
@@ -223,7 +225,7 @@ test('a capture job that keeps failing ends in the application\'s failed jobs, o
     });
 
     HandleErrorJob::dispatch(['message' => 'boom']);
-    drainQueue(new ArrayObject);
+    drainQueue();
 
     expect($failed)->toBe([HandleErrorJob::class]);
 });
@@ -233,9 +235,9 @@ test('an error the cache store takes on a later attempt is buffered once', funct
     Schema::rename('cache_locks', 'cache_locks_missing');
 
     HandleErrorJob::dispatch(['message' => 'boom']);
-    drainQueue(new ArrayObject, passes: 1);
+    drainQueue(passes: 1);
     Schema::rename('cache_locks_missing', 'cache_locks');
-    drainQueue(new ArrayObject);
+    drainQueue();
 
     expect(onlyBufferedItem('errors'))->toBe(['message' => 'boom']);
 });
