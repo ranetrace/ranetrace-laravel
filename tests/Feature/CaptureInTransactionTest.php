@@ -8,6 +8,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactionsManager as TestDatabaseTransactionsManager;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobQueued;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\WorkerOptions;
@@ -19,12 +20,15 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Facades\Ranetrace;
+use Ranetrace\Laravel\Http\Controllers\JavaScriptErrorController;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Tests\DatabaseTables;
+use Symfony\Component\HttpFoundation\Response;
 
 /*
  * An error or a log line says what happened, also when the application undoes
@@ -62,8 +66,46 @@ function bufferedMessages(string $type = 'logs'): array
 function bufferInTheDatabase(): void
 {
     DatabaseTables::useCacheStore();
-    Config::set('ranetrace.errors.queue', false);
-    Config::set('ranetrace.logging.queue', false);
+    foreach (['errors', 'logging', 'events', 'website_analytics', 'javascript_errors'] as $feature) {
+        Config::set("ranetrace.{$feature}.queue", false);
+    }
+}
+
+/**
+ * Capture an event, a page visit and a JavaScript error, each through the code
+ * that captures a real one.
+ */
+function captureEventVisitAndJavaScriptError(string $message = 'inside'): void
+{
+    Ranetrace::trackEvent('order_placed', ['message' => $message]);
+
+    Config::set('ranetrace.website_analytics.throttle_seconds', 0);
+    $page = Request::create('/'.$message, server: ['REMOTE_ADDR' => '203.0.113.7']);
+    $page->headers->add(humanBrowserHeaders());
+    app(TrackPageVisit::class)->handle($page, fn (): Response => new Response('page'));
+
+    Config::set('ranetrace.javascript_errors.enabled', true);
+    $report = Request::create('/report', 'POST', ['message' => $message, 'url' => 'https://example.com']);
+    $report->setLaravelSession(app('session.store'));
+    expect(app(JavaScriptErrorController::class)->store($report)->getStatusCode())->toBe(200);
+}
+
+/**
+ * How many events, page visits and JavaScript errors are in the buffer once
+ * the queue is empty.
+ *
+ * @return array{events: int, page_visits: int, javascript_errors: int}
+ */
+function arrivedEventsVisitsAndJavaScriptErrors(): array
+{
+    arrivedErrorsAndLogs();
+    $buffer = new RanetraceBatchBuffer;
+
+    return [
+        'events' => $buffer->count('events'),
+        'page_visits' => $buffer->count('page_visits'),
+        'javascript_errors' => $buffer->count('javascript_errors'),
+    ];
 }
 
 /**
@@ -143,68 +185,69 @@ function databaseCapturePaths(): array
 }
 
 /**
- * The transactions one error and one log line are captured in, by name.
+ * The transactions $capture is called in, once each, by name.
  *
+ * @param  Closure(): void  $capture
  * @return array<string, Closure(): void>
  */
-function transactionsAroundACapture(): array
+function transactionsAroundACapture(Closure $capture): array
 {
     return [
-        'that commits' => fn () => DB::transaction(fn () => captureErrorAndLog()),
-        'that rolls back' => fn () => DB::transaction(function (): never {
-            captureErrorAndLog();
+        'that commits' => fn () => DB::transaction(fn () => $capture()),
+        'that rolls back' => fn () => DB::transaction(function () use ($capture): never {
+            $capture();
             throw new LogicException;
         }),
-        'nested, that rolls back in one that commits' => fn () => DB::transaction(function (): void {
+        'nested, that rolls back in one that commits' => fn () => DB::transaction(function () use ($capture): void {
             try {
-                DB::transaction(function (): never {
-                    captureErrorAndLog();
+                DB::transaction(function () use ($capture): never {
+                    $capture();
                     throw new LogicException;
                 });
             } catch (LogicException) {
             }
         }),
-        'nested, that commits in one that rolls back' => fn () => DB::transaction(function (): never {
-            DB::transaction(fn () => captureErrorAndLog());
+        'nested, that commits in one that rolls back' => fn () => DB::transaction(function () use ($capture): never {
+            DB::transaction(fn () => $capture());
             throw new LogicException;
         }),
-        'nested, where both roll back' => fn () => DB::transaction(fn () => DB::transaction(function (): never {
-            captureErrorAndLog();
+        'nested, where both roll back' => fn () => DB::transaction(fn () => DB::transaction(function () use ($capture): never {
+            $capture();
             throw new LogicException;
         })),
-        'three deep, rolled back at once' => function (): void {
+        'three deep, rolled back at once' => function () use ($capture): void {
             DB::beginTransaction();
             DB::beginTransaction();
             DB::beginTransaction();
-            captureErrorAndLog();
+            $capture();
             DB::rollBack(0);
         },
-        'three deep, rolled back two levels and committed' => function (): void {
+        'three deep, rolled back two levels and committed' => function () use ($capture): void {
             DB::beginTransaction();
             DB::beginTransaction();
             DB::beginTransaction();
-            captureErrorAndLog();
+            $capture();
             DB::rollBack(1);
             DB::commit();
         },
-        'on another connection, that rolls back' => function (): void {
+        'on another connection, that rolls back' => function () use ($capture): void {
             DatabaseTables::addConnection('other');
-            DB::connection('other')->transaction(function (): never {
-                captureErrorAndLog();
+            DB::connection('other')->transaction(function () use ($capture): never {
+                $capture();
                 throw new LogicException;
             });
         },
-        'around one of another connection that commits' => function (): void {
+        'around one of another connection that commits' => function () use ($capture): void {
             DatabaseTables::addConnection('other');
-            DB::transaction(function (): never {
-                DB::connection('other')->transaction(fn () => captureErrorAndLog());
+            DB::transaction(function () use ($capture): never {
+                DB::connection('other')->transaction(fn () => $capture());
                 throw new LogicException;
             });
         },
-        'inside one of another connection that rolls back' => function (): void {
+        'inside one of another connection that rolls back' => function () use ($capture): void {
             DatabaseTables::addConnection('other');
-            DB::connection('other')->transaction(function (): never {
-                DB::transaction(fn () => captureErrorAndLog());
+            DB::connection('other')->transaction(function () use ($capture): never {
+                DB::transaction(fn () => $capture());
                 throw new LogicException;
             });
         },
@@ -215,13 +258,49 @@ test('an error and a log line captured in a transaction arrive once', function (
     databaseCapturePaths()[$capturePath]();
 
     try {
-        transactionsAroundACapture()[$transaction]();
+        transactionsAroundACapture(captureErrorAndLog(...))[$transaction]();
     } catch (LogicException) {
     }
 
     expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1])
         ->and(DB::transactionLevel())->toBe(0);
-})->with(array_keys(databaseCapturePaths()))->with(array_keys(transactionsAroundACapture()));
+})->with(array_keys(databaseCapturePaths()))->with(array_keys(transactionsAroundACapture(captureErrorAndLog(...))));
+
+test('an event, a page visit and a JavaScript error arrive when the transaction they were captured in commits', function (Closure $setUp, string $transaction): void {
+    $setUp();
+    $arrivesOnce = ['that commits', 'inside one of another connection that rolls back'];
+
+    try {
+        transactionsAroundACapture(captureEventVisitAndJavaScriptError(...))[$transaction]();
+    } catch (LogicException) {
+    }
+
+    $arrived = in_array($transaction, $arrivesOnce, true) ? 1 : 0;
+    expect(arrivedEventsVisitsAndJavaScriptErrors())->toBe(['events' => $arrived, 'page_visits' => $arrived, 'javascript_errors' => $arrived])
+        ->and(DB::transactionLevel())->toBe(0);
+})->with([
+    'feature queue off' => [fn () => bufferInTheDatabase()],
+    'sync queue' => [fn () => DatabaseTables::useCacheStore()],
+    'sync queue with after_commit' => [function (): void {
+        DatabaseTables::useCacheStore();
+        Config::set('queue.connections.sync', ['driver' => 'sync', 'after_commit' => true]);
+    }],
+    'feature queue off, sync queue with after_commit' => [function (): void {
+        bufferInTheDatabase();
+        Config::set('queue.connections.sync', ['driver' => 'sync', 'after_commit' => true]);
+    }],
+    'failover queue that starts with sync' => [function (): void {
+        DatabaseTables::useCacheStore();
+        Config::set('queue.connections.failover', ['driver' => 'failover', 'connections' => ['sync', 'deferred']]);
+        Config::set('queue.default', 'failover');
+    }],
+    'database queue' => [fn () => DatabaseTables::useQueue()],
+    'database queue with after_commit' => [fn () => DatabaseTables::useQueue(isAfterCommit: true)],
+])->with(array_values(array_diff(
+    array_keys(transactionsAroundACapture(captureErrorAndLog(...))),
+    // Their work is not undone here, and only a queue with after_commit goes by the other connection.
+    ['on another connection, that rolls back'],
+)));
 
 test('an error whose job the transaction refuses arrives after the rollback', function (): void {
     // As on Postgres, where a failed query makes every later one in its transaction fail.
@@ -328,7 +407,7 @@ test('an error captured after the server ended the transaction arrives once', fu
     expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 0]);
 });
 
-test('nothing is read from or written to the buffer while a transaction is open on its connection', function (Closure $end): void {
+test('nothing is read from or written to the buffer while a transaction is open on its connection', function (Closure $end, int $events): void {
     bufferInTheDatabase();
     $queries = 0;
     DB::listen(function (QueryExecuted $query) use (&$queries): void {
@@ -337,18 +416,21 @@ test('nothing is read from or written to the buffer while a transaction is open 
 
     DB::beginTransaction();
     captureErrorAndLog();
+    Ranetrace::trackEvent('order_placed');
     DB::beginTransaction();
     captureErrorAndLog();
+    Ranetrace::trackEvent('order_placed');
     DB::rollBack();
 
     expect($queries)->toBe(0);
 
     $end();
 
-    expect(arrivedErrorsAndLogs())->toBe(['errors' => 2, 'logs' => 2]);
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 2, 'logs' => 2])
+        ->and(arrivedEventsVisitsAndJavaScriptErrors()['events'])->toBe($events);
 })->with([
-    'commit' => [fn () => DB::commit()],
-    'rollback' => [fn () => DB::rollBack()],
+    'commit' => [fn () => DB::commit(), 1],
+    'rollback' => [fn () => DB::rollBack(), 0],
 ]);
 
 test('what is held for a transaction arrives in order and with the time it was captured at', function (): void {
@@ -403,6 +485,122 @@ test('what was held for a transaction is written in groups', function (): void {
     expect($writes->getArrayCopy())->toBe(['errors' => 1, 'logs' => 3])
         ->and(bufferedMessages('errors'))->toBe(['line 1', 'line 601'])
         ->and(bufferedMessages())->toBe(array_map(fn (int $number): string => 'line '.$number, range(1, 601)));
+});
+
+test('the events, visits and JavaScript errors of a transaction are written in groups', function (): void {
+    bufferInTheDatabase();
+    $writes = countBufferWrites();
+
+    DB::transaction(function (): void {
+        captureEventVisitAndJavaScriptError('first');
+        foreach (range(1, 300) as $number) {
+            Ranetrace::trackEvent('order_placed', ['message' => 'event '.$number]);
+        }
+        captureEventVisitAndJavaScriptError('last');
+    });
+
+    $events = array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:events'), 'data'), 'properties');
+    expect($writes->getArrayCopy())->toEqualCanonicalizing(['events' => 2, 'page_visits' => 1, 'javascript_errors' => 1])
+        ->and(array_column($events, 'message'))->toBe(['first', ...array_map(fn (int $number): string => 'event '.$number, range(1, 300)), 'last'])
+        ->and(bufferedMessages('javascript_errors'))->toBe(['first', 'last'])
+        ->and(array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:page_visits'), 'data'), 'path'))->toBe(['/first', '/last']);
+});
+
+test('an event of a rolled back savepoint is dropped, and those of its neighbours are not', function (): void {
+    bufferInTheDatabase();
+    $track = fn (string $message) => Ranetrace::trackEvent('order_placed', ['message' => $message]);
+
+    DB::transaction(function () use ($track): void {
+        DB::transaction(fn () => $track('committed'));
+        DB::beginTransaction();
+        DB::transaction(fn () => $track('committed in the rolled back one'));
+        $track('rolled back');
+        Log::channel('ranetrace')->error('says why');
+        DB::rollBack();
+        $track('outer');
+    });
+
+    $events = array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:events'), 'data'), 'properties');
+    expect(array_column($events, 'message'))->toBe(['committed', 'outer'])
+        ->and(bufferedMessages())->toBe(['says why']);
+});
+
+test('events dropped by a rollback make room for the ones after them', function (): void {
+    bufferInTheDatabase();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    DB::transaction(function (): void {
+        Ranetrace::trackEvent('order_placed');
+        DB::beginTransaction();
+        foreach (range(1, 2) as $number) {
+            Ranetrace::trackEvent('order_changed');
+        }
+        DB::rollBack();
+        foreach (range(1, 2) as $number) {
+            Ranetrace::trackEvent('order_paid');
+        }
+    });
+
+    expect(array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:events'), 'data'), 'event_name'))
+        ->toBe(['order_placed', 'order_paid', 'order_paid'])
+        ->and(internalLogText())->not->toContain('oldest dropped');
+});
+
+test('a transaction holds as many events as a buffer does, and drops the oldest', function (): void {
+    bufferInTheDatabase();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    DB::transaction(function (): void {
+        foreach (['one', 'two', 'three', 'four'] as $name) {
+            Ranetrace::trackEvent('event_'.$name);
+        }
+    });
+
+    expect(array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:events'), 'data'), 'event_name'))
+        ->toBe(['event_two', 'event_three', 'event_four'])
+        ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(1);
+});
+
+test('an event that committed stays when a callback of the application opens a transaction that rolls back', function (): void {
+    bufferInTheDatabase();
+
+    DB::beginTransaction();
+    DB::afterCommit(fn () => DB::beginTransaction());
+    Ranetrace::trackEvent('order_placed');
+    DB::commit();
+    DB::rollBack();
+
+    expect(arrivedEventsVisitsAndJavaScriptErrors()['events'])->toBe(1);
+});
+
+test('a query listener that tracks an event does not track the queries that write what was held', function (): void {
+    bufferInTheDatabase();
+    DB::transaction(function (): void {
+        captureEventVisitAndJavaScriptError();
+        DB::listen(fn () => Ranetrace::trackEvent('query_ran'));
+    });
+
+    expect(array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:events'), 'data'), 'event_name'))->toBe(['order_placed']);
+});
+
+test('a visit held for the beacon on a connection that runs jobs at once waits for the transaction', function (): void {
+    DatabaseTables::useCacheStore();
+    Config::set('queue.connections.failover', ['driver' => 'failover', 'connections' => ['sync', 'deferred']]);
+    Config::set('queue.default', 'failover');
+    Config::set('ranetrace.website_analytics.beacon.enabled', true);
+    Route::post('/ranetrace/verify', fn () => null)->name('ranetrace.analytics.verify');
+    $writes = countBufferWrites();
+
+    DB::beginTransaction();
+    captureEventVisitAndJavaScriptError();
+
+    expect($writes->getArrayCopy())->toBe([]);
+
+    DB::commit();
+
+    expect(BatchConfig::cacheStore()->get('ranetrace:buffer:page_visits')[0]['data'])
+        ->toHaveKey('path', '/inside')
+        ->not->toHaveKeys(['view_token', 'held_until', 'verified_human']);
 });
 
 test('a held item is the one its job would have buffered', function (): void {
@@ -692,21 +890,75 @@ test('what a transaction ended without releasing is written after the next one o
     expect(bufferedMessages())->toBe(['first', 'second']);
 });
 
+/*
+ * An event whose transaction did not commit did not happen, and here nothing
+ * but the transaction itself says so.
+ */
+test('an event of a transaction that ended without its callbacks arrives when it had committed', function (Closure $end, int $arrived): void {
+    DB::connection()->setPdo(new class('sqlite::memory:') extends PDO
+    {
+        public bool $failNextCommit = false;
+
+        public function commit(): bool
+        {
+            if ($this->failNextCommit) {
+                $this->failNextCommit = false;
+                $this->rollBack();
+
+                throw new LogicException('the commit failed');
+            }
+
+            return parent::commit();
+        }
+    });
+    bufferInTheDatabase();
+
+    try {
+        $end();
+    } catch (LogicException) {
+    }
+    app()->terminate();
+
+    expect(DB::transactionLevel())->toBe(0)
+        ->and(arrivedEventsVisitsAndJavaScriptErrors()['events'])->toBe($arrived)
+        ->and(arrivedErrorsAndLogs()['logs'])->toBe(1);
+})->with([
+    'committed' => [fn () => DB::transaction(function (): void {
+        DB::afterCommit(fn () => throw new LogicException);
+        Log::channel('ranetrace')->error('says why');
+        Ranetrace::trackEvent('order_placed');
+    }), 1],
+    'rolled back' => [function (): void {
+        DB::beginTransaction();
+        DB::afterRollBack(fn () => throw new LogicException);
+        Log::channel('ranetrace')->error('says why');
+        Ranetrace::trackEvent('order_placed');
+        DB::rollBack();
+    }, 0],
+    'failed to commit' => [fn () => DB::transaction(function (): void {
+        Log::channel('ranetrace')->error('says why');
+        Ranetrace::trackEvent('order_placed');
+        DB::connection()->getPdo()->failNextCommit = true;
+    }), 0],
+]);
+
 test('a transaction still open when a request or a job ends keeps nothing for the next one', function (Closure $endOfWork): void {
     bufferInTheDatabase();
 
     DB::beginTransaction();
     captureErrorAndLog('of the first');
+    Ranetrace::trackEvent('order_placed');
     $endOfWork();
 
     expect(mb_substr_count(internalLogText(), 'A database transaction was left open'))->toBe(1)
-        ->and(internalLogText())->toContain('"captures":2');
+        ->and(internalLogText())->toContain('"captures":3');
 
     Log::channel('ranetrace')->error('of the second');
     DB::rollBack();
 
     expect(bufferedMessages())->toBe(['of the second'])
-        ->and(bufferedMessages('errors'))->toBe([]);
+        ->and(bufferedMessages('errors'))->toBe([])
+        ->and(arrivedEventsVisitsAndJavaScriptErrors()['events'])->toBe(0);
 })->with([
     'request' => [fn () => app(Kernel::class)->terminate(request(), response(''))],
     'job' => [function (): void {

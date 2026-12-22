@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Commands;
 
 use Illuminate\Console\Command;
 use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
@@ -94,9 +95,7 @@ class RanetraceJavaScriptErrorTestCommand extends Command
         );
 
         $buffered = $this->countBuffered('javascript_errors', 'javascript_errors', function () use ($errorData): void {
-            SwitchConfig::isOn('ranetrace.javascript_errors.queue')
-                ? HandleJavaScriptErrorJob::dispatch($errorData)
-                : HandleJavaScriptErrorJob::dispatchSync($errorData);
+            app(CaptureDispatcher::class)->dispatch(new HandleJavaScriptErrorJob($errorData), SwitchConfig::isOn('ranetrace.javascript_errors.queue'));
         });
 
         if (! $this->reportCapturedOne('javascript_errors', 'test JavaScript error', $buffered)) {

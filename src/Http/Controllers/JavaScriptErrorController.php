@@ -10,6 +10,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Validator;
 use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
 use Ranetrace\Laravel\Ranetrace;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
@@ -161,11 +162,7 @@ class JavaScriptErrorController extends Controller
             timestampFallback: now()->format('c'),
         );
 
-        if (SwitchConfig::isOn('ranetrace.javascript_errors.queue')) {
-            HandleJavaScriptErrorJob::dispatch($errorData);
-        } else {
-            HandleJavaScriptErrorJob::dispatchSync($errorData);
-        }
+        app(CaptureDispatcher::class)->dispatch(new HandleJavaScriptErrorJob($errorData), SwitchConfig::isOn('ranetrace.javascript_errors.queue'));
 
         return response()->json([
             'success' => true,

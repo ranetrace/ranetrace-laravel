@@ -58,6 +58,14 @@ abstract class BaseRanetraceJob implements ShouldQueue
     abstract protected function getAllowedKeys(): array;
 
     /**
+     * The item this job buffers: the captured data held to the allowed keys
+     * and the per-item byte budget, or null when it is over that budget.
+     *
+     * @return array<string, mixed>|null
+     */
+    abstract public function bufferedItem(): ?array;
+
+    /**
      * Hand the captured item to the buffer. May throw: handle() catches.
      * Nothing is sent from here, the batch job does that.
      */
@@ -71,14 +79,24 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * package's own work by a frame of a job class. Without one, a query or
      * cache listener of the application that logs would capture this write.
      *
-     * @param  non-empty-list<HandleErrorJob|HandleLogJob>  $jobs
+     * @param  non-empty-list<BaseRanetraceJob>  $jobs
      * @return bool What {@see RanetraceBatchBuffer::addItems()} answers.
      */
     public static function bufferTogether(RanetraceBatchBuffer $buffer, array $jobs): bool
     {
-        $items = array_map(fn (HandleErrorJob|HandleLogJob $job): ?array => $job->bufferedItem(), $jobs);
+        $items = array_map(fn (BaseRanetraceJob $job): ?array => $job->bufferedItem(), $jobs);
 
         return $buffer->addItems($jobs[0]->bufferType(), array_values(array_filter($items, is_array(...))));
+    }
+
+    /**
+     * Whether what this job reports stays true when the database transaction
+     * it was captured in rolls back. An error and a log line do: they say why.
+     * What describes the undone work itself did not happen.
+     */
+    public function outlivesRollback(): bool
+    {
+        return false;
     }
 
     /**

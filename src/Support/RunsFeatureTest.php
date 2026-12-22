@@ -7,6 +7,7 @@ namespace Ranetrace\Laravel\Support;
 use Closure;
 use Illuminate\Console\Command;
 use Ranetrace\Laravel\Ranetrace;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Services\CountingBatchBuffer;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Symfony\Component\Console\Formatter\OutputFormatter;
@@ -25,6 +26,12 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
  */
 trait RunsFeatureTest
 {
+    /**
+     * How many of a test's items wait for the database transaction the command
+     * was called in.
+     */
+    private int $waitingForTransaction = 0;
+
     /**
      * Null when the test may capture, otherwise the exit code the command
      * returns. A switched-off package or feature is a setting, not a failure;
@@ -64,7 +71,8 @@ trait RunsFeatureTest
      * put in the buffer.
      *
      * Null when that cannot be known: the items leave the command for a queue
-     * worker or a later moment, or the host has bound a buffer of its own.
+     * worker or a later moment, wait for a transaction to end, or the host has
+     * bound a buffer of its own.
      *
      * @param  string  $feature  The feature's key under `ranetrace.`.
      * @param  string  $type  The buffer type the feature's items are stored under.
@@ -72,22 +80,27 @@ trait RunsFeatureTest
      */
     protected function countBuffered(string $feature, string $type, Closure $capture): ?int
     {
-        if (! BatchConfig::featureBuffersBeforeReturning("ranetrace.{$feature}") || app()->bound(RanetraceBatchBuffer::class)) {
-            $capture();
+        $captures = app(CaptureDispatcher::class);
+        $waitingBefore = $captures->countWaiting();
+        $buffer = BatchConfig::featureBuffersBeforeReturning("ranetrace.{$feature}") && ! app()->bound(RanetraceBatchBuffer::class)
+            ? new CountingBatchBuffer
+            : null;
 
-            return null;
+        if ($buffer !== null) {
+            app()->instance(RanetraceBatchBuffer::class, $buffer);
         }
-
-        $buffer = new CountingBatchBuffer;
-        app()->instance(RanetraceBatchBuffer::class, $buffer);
 
         try {
             $capture();
         } finally {
-            app()->forgetInstance(RanetraceBatchBuffer::class);
+            if ($buffer !== null) {
+                app()->forgetInstance(RanetraceBatchBuffer::class);
+            }
         }
 
-        return $buffer->added($type);
+        $this->waitingForTransaction = $captures->countWaiting() - $waitingBefore;
+
+        return $this->waitingForTransaction > 0 ? null : $buffer?->added($type);
     }
 
     /**
@@ -107,6 +120,12 @@ trait RunsFeatureTest
             $this->error("❌ No {$items} were buffered: the capture failed. ".$this->whyNotCaptured());
 
             return false;
+        }
+
+        if ($this->waitingForTransaction > 0) {
+            $this->reportWaiting("{$this->waitingForTransaction} {$items} wait", 'they are', 'them');
+
+            return true;
         }
 
         $uncounted = $expected === null ? ucfirst($items) : "{$expected} {$items}";
@@ -147,6 +166,12 @@ trait RunsFeatureTest
             return false;
         }
 
+        if ($this->waitingForTransaction > 0) {
+            $this->reportWaiting("The {$item} waits", 'it is', 'it');
+
+            return true;
+        }
+
         if ($buffered === null && BatchConfig::featureWaitsForWorker("ranetrace.{$feature}")) {
             $this->info('✅ '.ucfirst($item).' queued for Ranetrace.');
             $this->info('Once a queue worker runs it, it will be sent the next time the ranetrace:work command runs.');
@@ -170,5 +195,16 @@ trait RunsFeatureTest
         $logFile = InternalLogger::todaysFile();
 
         return $logFile === '' ? 'Turn internal logging on to see why' : "The reason is in {$logFile}";
+    }
+
+    /**
+     * Say that the test items are not in the buffer yet, for a command that
+     * the application called inside a database transaction of its own.
+     */
+    private function reportWaiting(string $itemsWait, string $theyAre, string $them): void
+    {
+        $this->info("✅ {$itemsWait} for the database transaction this command was called in.");
+        $this->info("Once it commits, {$theyAre} buffered for Ranetrace. To send {$them} after that, run: php artisan ranetrace:work");
+        $this->info('To see whether the API accepts your key, run: php artisan ranetrace:test');
     }
 }

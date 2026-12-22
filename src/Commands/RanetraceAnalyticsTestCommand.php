@@ -12,6 +12,7 @@ use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
 use Ranetrace\Laravel\Support\SwitchConfig;
@@ -104,9 +105,7 @@ class RanetraceAnalyticsTestCommand extends Command
         $visitData = TrackPageVisit::buildVisitData($request, HumanProbabilityScorer::score($request));
 
         $buffered = $this->countBuffered('website_analytics', 'page_visits', function () use ($visitData): void {
-            SwitchConfig::isOn('ranetrace.website_analytics.queue')
-                ? HandlePageVisitJob::dispatch($visitData)
-                : HandlePageVisitJob::dispatchSync($visitData);
+            app(CaptureDispatcher::class)->dispatch(new HandlePageVisitJob($visitData), SwitchConfig::isOn('ranetrace.website_analytics.queue'));
         });
 
         if (! $this->reportCapturedOne('website_analytics', 'test page visit', $buffered)) {

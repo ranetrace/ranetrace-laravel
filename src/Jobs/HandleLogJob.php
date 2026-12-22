@@ -33,6 +33,11 @@ class HandleLogJob extends BaseRanetraceJob
         return $this->filterPayload($this->logData);
     }
 
+    public function outlivesRollback(): bool
+    {
+        return true;
+    }
+
     protected function capture(RanetraceBatchBuffer $buffer): void
     {
         // Add to buffer - batch jobs are dispatched by scheduler/command only

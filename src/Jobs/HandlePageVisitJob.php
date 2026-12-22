@@ -25,14 +25,15 @@ class HandlePageVisitJob extends BaseRanetraceJob
     }
 
     /**
-     * Resolve the human-verification flag, then buffer the visit.
+     * The item this job buffers, or null when it is over the per-item byte
+     * budget. A visit captured for the beacon gets its human-verification flag
+     * here.
      *
      * A visit captured while the beacon is enabled arrives carrying a
      * `view_token`, `verified_human = false` and `held_until`, the unix time
      * its hold ends. This job is delayed until then, so by the time it runs
      * the beacon has either marked that token or it never will, and the mark
-     * decides the flag. The mark is forgotten only once the visit is in the
-     * buffer: a run that releases the job leaves it for the next attempt.
+     * decides the flag.
      *
      * Three outcomes:
      *
@@ -57,11 +58,13 @@ class HandlePageVisitJob extends BaseRanetraceJob
      * The token and the hold end are local handles, never fields: neither is
      * on the allow-list, and both are unset here as well so nothing
      * downstream can mistake them for one.
+     *
+     * @return array<string, mixed>|null
      */
-    protected function capture(RanetraceBatchBuffer $buffer): void
+    public function bufferedItem(): ?array
     {
         $visitData = $this->visitData;
-        $viewToken = isset($visitData['view_token']) ? (string) $visitData['view_token'] : null;
+        $viewToken = $this->viewToken();
 
         if ($viewToken !== null) {
             $isMarked = VisitVerificationMark::isMarked($viewToken);
@@ -79,10 +82,18 @@ class HandlePageVisitJob extends BaseRanetraceJob
 
         unset($visitData['view_token'], $visitData['held_until']);
 
-        $payload = $this->filterPayload($visitData);
+        return $this->filterPayload($visitData);
+    }
 
+    /**
+     * Buffer the visit, and forget its mark only once it is in the buffer: a
+     * run that releases the job leaves it for the next attempt.
+     */
+    protected function capture(RanetraceBatchBuffer $buffer): void
+    {
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $isBuffered = $this->bufferOrRelease($buffer, $payload);
+        $isBuffered = $this->bufferOrRelease($buffer, $this->bufferedItem());
+        $viewToken = $this->viewToken();
 
         if ($isBuffered && $viewToken !== null) {
             VisitVerificationMark::forget($viewToken);
@@ -134,5 +145,10 @@ class HandlePageVisitJob extends BaseRanetraceJob
         }
 
         return $keys;
+    }
+
+    private function viewToken(): ?string
+    {
+        return isset($this->visitData['view_token']) ? (string) $this->visitData['view_token'] : null;
     }
 }

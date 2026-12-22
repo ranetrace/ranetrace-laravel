@@ -18,6 +18,7 @@ use Ranetrace\Laravel\Analytics\PageRequest;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Ranetrace;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\HourlyWarning;
@@ -370,6 +371,9 @@ class TrackPageVisit
      */
     private function dispatchVisit(Request $request, array $visitData): void
     {
+        $captures = app(CaptureDispatcher::class);
+        $job = new HandlePageVisitJob($visitData);
+
         // With the beacon on, three paths still lead to a visit that carries no
         // `verified_human` field at all, rather than a false one, and to a view
         // with no token (so the directive renders no beacon for it). In each of
@@ -389,12 +393,10 @@ class TrackPageVisit
         // out not to delay once the job lands (a failover falling through to
         // `deferred`). The job catches that one itself, from `held_until`.
         if (! SwitchConfig::isOn('ranetrace.website_analytics.queue')) {
-            HandlePageVisitJob::dispatchSync($visitData);
+            $captures->dispatch($job, isQueued: false);
 
             return;
         }
-
-        $job = new HandlePageVisitJob($visitData);
 
         $isHeld = SwitchConfig::isOn('ranetrace.website_analytics.beacon.enabled')
             && $this->canHoldVisit($job)
@@ -403,7 +405,7 @@ class TrackPageVisit
         if (! $isHeld) {
             // Dispatched onto the host's own connection even when it runs jobs
             // at once, so `deferred` and `background` keep their semantics.
-            dispatch($job);
+            $captures->dispatch($job, isQueued: true);
 
             return;
         }
@@ -427,7 +429,7 @@ class TrackPageVisit
         // never came. See HandlePageVisitJob::handle().
         $visitData['held_until'] = $heldUntil->getTimestamp();
 
-        HandlePageVisitJob::dispatch($visitData)->delay($heldUntil);
+        $captures->dispatch((new HandlePageVisitJob($visitData))->delay($heldUntil), isQueued: true);
     }
 
     /**

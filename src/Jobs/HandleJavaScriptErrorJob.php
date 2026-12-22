@@ -22,12 +22,21 @@ class HandleJavaScriptErrorJob extends BaseRanetraceJob
         return $this->errorData;
     }
 
+    /**
+     * The item this job buffers: the captured data held to the allowed keys
+     * and the per-item byte budget, or null when it is over that budget.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function bufferedItem(): ?array
+    {
+        return $this->filterPayload($this->errorData);
+    }
+
     protected function capture(RanetraceBatchBuffer $buffer): void
     {
-        $payload = $this->filterPayload($this->errorData);
-
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, $payload);
+        $this->bufferOrRelease($buffer, $this->bufferedItem());
     }
 
     protected function bufferType(): string

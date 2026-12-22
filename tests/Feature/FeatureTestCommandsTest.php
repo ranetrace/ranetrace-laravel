@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Ranetrace\Laravel\Facades\Ranetrace as RanetraceFacade;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
@@ -13,6 +14,7 @@ use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Tests\DatabaseTables;
 
 /**
  * Every buffered item, of every type.
@@ -462,3 +464,18 @@ test('a feature test command reads a queue flag the host config leaves out as ca
     'javascript errors' => ['ranetrace:test-javascript-errors', 'javascript_errors'],
     'analytics' => ['ranetrace:test-analytics', 'website_analytics'],
 ]);
+
+test('a feature test command called in a database transaction says its items wait for it', function (string $command, string $feature, string $type): void {
+    DatabaseTables::useConnection();
+    DatabaseTables::useCacheStore();
+    Config::set("ranetrace.{$feature}.queue", false);
+
+    DB::beginTransaction();
+    [$exitCode, $output] = artisanRun($command);
+    DB::commit();
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('for the database transaction this command was called in.')
+        ->not->toContain('buffered: the capture failed')
+        ->and((new RanetraceBatchBuffer)->count($type))->toBeGreaterThan(0);
+})->with('every feature test command');

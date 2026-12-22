@@ -14,20 +14,19 @@ use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Queue;
 use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
-use Ranetrace\Laravel\Jobs\HandleErrorJob;
-use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Throwable;
 
 /**
- * Hands a captured error or log line over so that it outlives the database
+ * Hands a capture over so that it arrives when it should, given the database
  * transaction it was captured in.
  *
  * What the application undoes in a rollback, it undoes because something went
- * wrong, and the error or the log line is what says so. Events and visits
- * describe the undone work itself and follow the transaction, so their jobs do
- * not come through here.
+ * wrong, and an error or a log line is what says so: it arrives whatever the
+ * transaction does. An event, a visit or a JavaScript error is part of the
+ * undone work itself and goes with it, as Laravel's own jobs do. Which of the
+ * two a job is, {@see BaseRanetraceJob::outlivesRollback()} says.
  */
 final class CaptureDispatcher
 {
@@ -52,9 +51,9 @@ final class CaptureDispatcher
     private array $held = [];
 
     /**
-     * Queue the job, or run it at once, without waiting for a commit. When a
-     * rollback undoes what that wrote, the job is dispatched again after the
-     * rollback. May throw what the dispatch throws.
+     * Queue the job, or run it at once. One that outlives a rollback does not
+     * wait for a commit, and is dispatched again after a rollback that undid
+     * what it wrote. May throw what the dispatch throws.
      *
      * A job that runs at once and would write to the buffer inside a
      * transaction does not run. Its item waits for the end of the outermost
@@ -64,14 +63,16 @@ final class CaptureDispatcher
      * it would bring back items that were sent since and lose those of other
      * processes. Its lock would also keep every other process waiting.
      */
-    public function dispatch(HandleErrorJob|HandleLogJob $job, bool $isQueued): void
+    public function dispatch(BaseRanetraceJob $job, bool $isQueued): void
     {
-        $job->beforeCommit();
+        if ($job->outlivesRollback()) {
+            $job->beforeCommit();
+        }
 
         $connection = self::openTransactionConnection($job, $isQueued);
 
         if ($connection !== null && self::runsAtOnce($job, $isQueued)) {
-            $this->heldFor($connection)->hold($job);
+            $this->heldFor($connection)->hold($job, $job->outlivesRollback() ? null : self::openTransactions($connection)->last());
 
             return;
         }
@@ -88,7 +89,7 @@ final class CaptureDispatcher
             // transaction itself on a deadlock and on a schema change, and PDO
             // knows about a deadlock only once a later query succeeded. What
             // was written then stays, whatever Laravel rolls back.
-            $innermost = $connection !== null && self::isTransactionOpen($connection)
+            $innermost = $job->outlivesRollback() && $connection !== null && self::isTransactionOpen($connection)
                 ? self::openTransactions($connection)->last()
                 : null;
 
@@ -104,12 +105,12 @@ final class CaptureDispatcher
      *
      * A transaction can end without its callbacks: one of the application's
      * that throws skips the ones after it, and Laravel 12.10 runs none when
-     * the commit itself fails. What waited for it is written now. A
-     * transaction that is still open here is one nobody ended. What waits for
-     * it is dropped, because it can only be written inside it, and held any
-     * longer it would end up in the work of the next request or job. The
-     * copies of queued jobs go too, since nothing says whether the transaction
-     * kept the jobs.
+     * the commit itself fails. What waited for it is written now, apart from
+     * what goes with it when it did not commit. A transaction that is still
+     * open here is one nobody ended. What waits for it is dropped, because it
+     * can only be written inside it, and held any longer it would end up in
+     * the work of the next request or job. The copies of queued jobs go too,
+     * since nothing says whether the transaction kept the jobs.
      */
     public function releaseAll(): void
     {
@@ -117,6 +118,12 @@ final class CaptureDispatcher
             unset($this->held[$name]);
 
             if (! self::isLeftOpen($held->connection)) {
+                // Laravel takes a transaction off this list before the
+                // callbacks of a commit, and after those of a rollback.
+                if (app('db.transactions')->getPendingTransactions()->containsStrict($held->transaction)) {
+                    $held->dropWaitingIn($held->transaction);
+                }
+
                 $this->release($held);
 
                 continue;
@@ -131,6 +138,14 @@ final class CaptureDispatcher
                 ]);
             }
         }
+    }
+
+    /**
+     * How many captures wait for a transaction to end.
+     */
+    public function countWaiting(): int
+    {
+        return array_sum(array_map(fn (HeldCaptures $held): int => $held->countWaiting(), $this->held));
     }
 
     /**
@@ -176,7 +191,7 @@ final class CaptureDispatcher
      * transaction. Null when it is not, and when this cannot be found out: the
      * dispatch goes on, and holds unless a transaction rolls back.
      */
-    private static function openTransactionConnection(HandleErrorJob|HandleLogJob $job, bool $isQueued): ?Connection
+    private static function openTransactionConnection(BaseRanetraceJob $job, bool $isQueued): ?Connection
     {
         try {
             $connection = self::writtenConnection($job, $isQueued);
@@ -198,10 +213,10 @@ final class CaptureDispatcher
      * when it writes to none, and for `deferred` and `background`, which run
      * the job outside the transaction.
      */
-    private static function writtenConnection(HandleErrorJob|HandleLogJob $job, bool $isQueued): ?Connection
+    private static function writtenConnection(BaseRanetraceJob $job, bool $isQueued): ?Connection
     {
         if (! self::runsAtOnce($job, $isQueued)) {
-            $queue = self::queueOf($job);
+            $queue = self::queueOf($job, $isQueued);
 
             return $queue instanceof DatabaseQueue ? $queue->getDatabase() : null;
         }
@@ -214,16 +229,23 @@ final class CaptureDispatcher
 
     /**
      * Whether the dispatch runs the job before it returns, which writes the
-     * buffer. The queues that extend `SyncQueue` run it later.
+     * buffer. The queues that extend `SyncQueue` run it later, and so does a
+     * `sync` one with `after_commit`, where Laravel itself waits for the commit.
      */
-    private static function runsAtOnce(HandleErrorJob|HandleLogJob $job, bool $isQueued): bool
+    private static function runsAtOnce(BaseRanetraceJob $job, bool $isQueued): bool
     {
-        return ! $isQueued || self::queueOf($job)::class === SyncQueue::class;
+        $queue = self::queueOf($job, $isQueued);
+
+        return $queue::class === SyncQueue::class
+            && ! ($job->afterCommit ?? config("queue.connections.{$queue->getConnectionName()}.after_commit") ?? false);
     }
 
-    private static function queueOf(HandleErrorJob|HandleLogJob $job): QueueContract
+    /**
+     * The queue the job goes to. One that is not queued goes to `sync` too.
+     */
+    private static function queueOf(BaseRanetraceJob $job, bool $isQueued): QueueContract
     {
-        return self::firstQueue(Queue::connection(BatchConfig::jobConnectionName($job)));
+        return self::firstQueue(Queue::connection($isQueued ? BatchConfig::jobConnectionName($job) : 'sync'));
     }
 
     /**
@@ -273,6 +295,8 @@ final class CaptureDispatcher
 
     private function afterRollback(HeldCaptures $held, DatabaseTransactionRecord $transaction): void
     {
+        $held->dropWaitingIn($transaction);
+
         foreach ($held->takeQueuedIn($transaction) as $job) {
             $this->queueAgain($job);
         }
@@ -311,7 +335,7 @@ final class CaptureDispatcher
             $startedAt = now();
 
             try {
-                if ($this->holdAgain($jobs) || BaseRanetraceJob::bufferTogether(app(RanetraceBatchBuffer::class), $jobs)) {
+                if ($this->holdAgain($held->connection, $jobs) || BaseRanetraceJob::bufferTogether(app(RanetraceBatchBuffer::class), $jobs)) {
                     continue;
                 }
 
@@ -342,17 +366,15 @@ final class CaptureDispatcher
     }
 
     /**
-     * Hold the jobs for the transaction their buffer's connection is in by
-     * now, if any: a callback or a listener of the application may have opened
-     * one since the last ended.
+     * Hold the jobs for the transaction the connection is in by now, if any:
+     * a callback or a listener of the application may have opened one since
+     * the last ended. No rollback of that one undoes what they report.
      *
-     * @param  non-empty-list<HandleErrorJob|HandleLogJob>  $jobs
+     * @param  non-empty-list<BaseRanetraceJob>  $jobs
      */
-    private function holdAgain(array $jobs): bool
+    private function holdAgain(Connection $connection, array $jobs): bool
     {
-        $connection = self::openTransactionConnection($jobs[0], isQueued: false);
-
-        if ($connection === null) {
+        if (! self::isTransactionOpen($connection)) {
             return false;
         }
 
@@ -370,7 +392,7 @@ final class CaptureDispatcher
      * happens here. An inner transaction that rolled back leaves the outer
      * ones open, and dispatch() keeps a copy of the job for those again.
      */
-    private function queueAgain(HandleErrorJob|HandleLogJob $job): void
+    private function queueAgain(BaseRanetraceJob $job): void
     {
         try {
             $this->dispatch($job, isQueued: true);

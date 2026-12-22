@@ -27,6 +27,11 @@ class HandleErrorJob extends BaseRanetraceJob
         return $this->filterPayload($this->errorData);
     }
 
+    public function outlivesRollback(): bool
+    {
+        return true;
+    }
+
     protected function capture(RanetraceBatchBuffer $buffer): void
     {
         // Add to buffer - batch jobs are dispatched by scheduler/command only

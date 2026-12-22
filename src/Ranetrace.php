@@ -162,11 +162,7 @@ class Ranetrace
                 return;
             }
 
-            if (SwitchConfig::isOn('ranetrace.events.queue')) {
-                HandleEventJob::dispatch($eventData);
-            } else {
-                HandleEventJob::dispatchSync($eventData);
-            }
+            app(CaptureDispatcher::class)->dispatch(new HandleEventJob($eventData), SwitchConfig::isOn('ranetrace.events.queue'));
         } catch (Throwable $e) {
             InternalLogger::error('Failed to track event', [
                 'event_name' => $eventName,
