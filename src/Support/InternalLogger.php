@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Support;
 
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -15,6 +16,13 @@ use Throwable;
  */
 class InternalLogger
 {
+    /**
+     * The most characters of one string the log gets. The message of a failed
+     * query holds every value it was to write, which for a `database` cache
+     * store is the whole buffer.
+     */
+    protected const int MAX_STRING_LENGTH = 1000;
+
     /**
      * Log an error message.
      *
@@ -130,6 +138,8 @@ class InternalLogger
             return;
         }
 
+        $context = self::limitStrings($context);
+
         try {
             // Try logging to ranetrace_internal channel
             Log::channel('ranetrace_internal')->$level($message, $context);
@@ -155,7 +165,7 @@ class InternalLogger
             // Partial output, so one value JSON cannot encode (INF, an invalid
             // byte) costs that value rather than the whole context.
             $formattedContext = empty($context) ? '' : ' | Context: '.json_encode($context, JSON_PARTIAL_OUTPUT_ON_ERROR);
-            $channelErrorMsg = ' | Channel Error: '.$channelError->getMessage();
+            $channelErrorMsg = ' | Channel Error: '.self::limitStrings($channelError->getMessage());
 
             error_log(sprintf(
                 '[Ranetrace Internal %s] %s%s%s',
@@ -168,5 +178,18 @@ class InternalLogger
             // Absolute silence as last resort
             // If we can't even write to stderr, there's nothing more we can do
         }
+    }
+
+    /**
+     * The value with every string in it cut to MAX_STRING_LENGTH, at any
+     * depth.
+     */
+    protected static function limitStrings(mixed $value): mixed
+    {
+        return match (true) {
+            is_string($value) => Str::limit($value, self::MAX_STRING_LENGTH),
+            is_array($value) => array_map(self::limitStrings(...), $value),
+            default => $value,
+        };
     }
 }

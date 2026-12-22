@@ -10,7 +10,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Str;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
@@ -30,13 +29,6 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * buffered, giving a contended lock time to clear.
      */
     protected const int BUFFER_RETRY_DELAY = 5;
-
-    /**
-     * The most characters of an exception's message the internal log gets. The
-     * message of a failed query holds every value it was to write, which for a
-     * `database` cache store is the whole buffer.
-     */
-    protected const int MAX_LOGGED_MESSAGE_LENGTH = 1000;
 
     /**
      * Total attempts for a capture job. Lets it re-queue an item a couple of
@@ -101,7 +93,7 @@ abstract class BaseRanetraceJob implements ShouldQueue
     {
         InternalLogger::critical('Ranetrace job failed after all retries', [
             'job_class' => static::class,
-            'exception' => Str::limit($exception->getMessage(), self::MAX_LOGGED_MESSAGE_LENGTH),
+            'exception' => $exception->getMessage(),
         ]);
     }
 
@@ -120,7 +112,7 @@ abstract class BaseRanetraceJob implements ShouldQueue
 
         InternalLogger::warning('Ranetrace job failed and is tried again', [
             'job_class' => static::class,
-            'exception' => Str::limit($exception->getMessage(), self::MAX_LOGGED_MESSAGE_LENGTH),
+            'exception' => $exception->getMessage(),
         ]);
 
         $this->release(self::BUFFER_RETRY_DELAY);
