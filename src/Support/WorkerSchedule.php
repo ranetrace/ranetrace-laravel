@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Support;
 
 use Carbon\Carbon;
+use Closure;
 use Cron\CronExpression;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Container\Container;
 use Ranetrace\Laravel\Dashboard\DashboardData;
+use ReflectionFunction;
+use ReflectionProperty;
 use Throwable;
 
 /**
@@ -30,6 +33,7 @@ use Throwable;
  * @phpstan-type ScheduleEntry array{
  *     command: string,
  *     expression: string,
+ *     has_condition: bool,
  *     without_overlapping: bool,
  *     lock_expires_after_minutes: ?int,
  *     lock_held: ?bool,
@@ -97,7 +101,8 @@ class WorkerSchedule
      *
      * `entries` holds one item per scheduled `ranetrace:work`: `command` from
      * `ranetrace:work` on, without the PHP binary and `artisan`; `expression`
-     * the cron expression; `lock_expires_after_minutes` and `lock_held` null
+     * the cron expression; `has_condition` whether its line holds a condition
+     * of its own, which may skip a run; `lock_expires_after_minutes` and `lock_held` null
      * when the entry has no overlap lock, and `lock_held` also null when the
      * lock could not be read. `warnings` lists the codes that apply, each
      * entry's own and the top-level union with `not_scheduled`:
@@ -165,13 +170,36 @@ class WorkerSchedule
     }
 
     /**
-     * The latest moment up to $timestamp at which the scheduler was due to
-     * start a `ranetrace:work` entry, or null when there is none or the
-     * schedule cannot be read.
+     * Whether every `ranetrace:work` entry of this environment has a condition
+     * of its own on its line, so that no run of it is certain. False when
+     * there is no entry or the schedule cannot be read.
      */
-    public function latestDueAt(int $timestamp): ?int
+    public function isConditional(): bool
     {
         try {
+            $events = $this->runnableHere($this->workerEvents());
+
+            return $events !== [] && array_all($events, $this->hasOwnCondition(...));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * The latest moment up to $timestamp at which the scheduler was due to
+     * start a `ranetrace:work` entry, or null when there is none or the
+     * schedule cannot be read. An entry with a condition of its own may have
+     * been skipped at that moment; $onlyUnconditional leaves such entries out.
+     */
+    public function latestDueAt(int $timestamp, bool $onlyUnconditional = false): ?int
+    {
+        try {
+            $events = $this->runnableHere($this->workerEvents());
+
+            if ($onlyUnconditional) {
+                $events = array_filter($events, fn (Event $event): bool => ! $this->hasOwnCondition($event));
+            }
+
             $due = array_map(
                 fn (Event $event): int => (new CronExpression($event->expression))
                     ->getPreviousRunDate(
@@ -179,7 +207,7 @@ class WorkerSchedule
                         allowCurrentDate: true,
                     )
                     ->getTimestamp(),
-                $this->runnableHere($this->workerEvents()),
+                $events,
             );
 
             return $due === [] ? null : max($due);
@@ -208,6 +236,58 @@ class WorkerSchedule
         $environment = app()->environment();
 
         return array_values(array_filter($events, fn (Event $event): bool => $event->runsInEnvironment($environment)));
+    }
+
+    /**
+     * Whether the entry's line decides for itself which runs go ahead, with
+     * `when()`, `skip()`, `between()` or `unlessBetween()`. The condition is
+     * not run: it is the host's code.
+     *
+     * `withoutOverlapping()` puts its check of the lock among the same
+     * callbacks, and a schedule group with a lock adds a second one. That
+     * check is recognised by where Laravel declares it.
+     */
+    protected function hasOwnCondition(Event $event): bool
+    {
+        if ($this->callbacksOf($event, 'filters') !== []) {
+            return true;
+        }
+
+        $lockChecks = array_map(
+            $this->declarationOf(...),
+            $this->callbacksOf((new Event($event->mutex, self::COMMAND))->withoutOverlapping(), 'rejects'),
+        );
+
+        return array_any(
+            $this->callbacksOf($event, 'rejects'),
+            fn (mixed $callback): bool => ! in_array($this->declarationOf($callback), $lockChecks, true),
+        );
+    }
+
+    /**
+     * The `filters` or the `rejects` of an entry, which Laravel gives no way
+     * to read.
+     *
+     * @return array<int, mixed>
+     */
+    protected function callbacksOf(Event $event, string $property): array
+    {
+        return (new ReflectionProperty(Event::class, $property))->getValue($event);
+    }
+
+    /**
+     * The file and line a closure is declared at, or null for a callback that
+     * is no closure.
+     */
+    protected function declarationOf(mixed $callback): ?string
+    {
+        if (! $callback instanceof Closure) {
+            return null;
+        }
+
+        $function = new ReflectionFunction($callback);
+
+        return $function->getFileName().':'.$function->getStartLine();
     }
 
     /**
@@ -300,6 +380,7 @@ class WorkerSchedule
         return [
             'command' => $command,
             'expression' => mb_scrub($event->expression, 'UTF-8'),
+            'has_condition' => $this->hasOwnCondition($event),
             'without_overlapping' => $withoutOverlapping,
             'lock_expires_after_minutes' => $expiresAfter,
             'lock_held' => $lockHeld,

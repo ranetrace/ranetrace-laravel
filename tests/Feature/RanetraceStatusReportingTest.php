@@ -210,6 +210,106 @@ test('a scheduler held back by the overlap lock names the lock', function (): vo
     ]);
 });
 
+test('a schedule line with a condition of its own can\'t be told, and is no reason to blame cron', function (string $method, array $arguments): void {
+    $event = scheduleTheReportingWorker()->{$method}(...$arguments);
+    runReportingScheduler($event, withWorker: true);
+    $this->travel(20)->minutes();
+
+    $reporting = statusJson()['reporting'];
+
+    expect($reporting['scheduler'])->toMatchArray([
+        'state' => 'unknown',
+        'detail' => 'the scheduler last started ranetrace:work 20m 0s ago, and a condition on its schedule line may hold it back',
+        'advice' => 'Check that condition in the schedule. If it lets ranetrace:work run now, check that the server\'s cron runs php artisan schedule:run every minute',
+    ])
+        ->and($reporting['queue_worker'])->toMatchArray([
+            'state' => 'unknown',
+            'advice' => 'Run this command again once ranetrace:work has run',
+        ])
+        ->and($reporting['causes'])->toBe([])
+        ->and($reporting['answer'])->toStartWith('No cause found so far. Can\'t tell about the scheduler yet: ');
+})->with([
+    'when' => ['when', [false]],
+    'skip' => ['skip', [true]],
+    'between' => ['between', ['01:00', '02:00']],
+    'unlessBetween' => ['unlessBetween', ['11:00', '14:00']],
+]);
+
+test('the condition of a schedule line is never run', function (): void {
+    $runs = 0;
+    $condition = function () use (&$runs): bool {
+        $runs++;
+
+        return false;
+    };
+    $event = scheduleTheReportingWorker()->when($condition)->skip($condition);
+    runReportingScheduler($event, withWorker: true);
+    $this->travel(20)->minutes();
+
+    statusOutput();
+
+    expect($runs)->toBe(0);
+});
+
+test('a conditional worker that never ran is told to wait for its condition', function (): void {
+    scheduleTheReportingWorker()->when(false);
+
+    $reporting = statusJson()['reporting'];
+    $advice = 'Run this command again once the condition on its schedule line lets ranetrace:work run. ';
+
+    expect($reporting['scheduler'])->toMatchArray([
+        'state' => 'unknown',
+        'detail' => 'the scheduler has not started ranetrace:work yet, as far as this package recorded, and a condition on its schedule line may hold it back',
+    ])
+        ->and($reporting['scheduler']['advice'])->toStartWith($advice)
+        ->and($reporting['queue_worker']['advice'])->toStartWith($advice);
+});
+
+test('an overlap lock set on a group and on the line itself is no condition', function (): void {
+    app(Schedule::class)->withoutOverlapping(5)->group(function () use (&$event): void {
+        $event = scheduleTheReportingWorker();
+    });
+    runReportingScheduler($event, withWorker: true);
+    $this->travel(20)->minutes();
+
+    expect(reportingStates()['causes'])->toBe(['scheduler']);
+});
+
+test('a held overlap lock is named on a line with a condition too', function (): void {
+    $event = scheduleTheReportingWorker()->when(true);
+    runReportingScheduler($event, withWorker: true);
+    $this->travel(20)->minutes();
+    $event->mutex->create($event);
+
+    expect(statusJson()['reporting']['scheduler'])->toMatchArray([
+        'state' => 'fail',
+        'advice' => 'Its overlap lock is still held, which skips every run. Release it with php artisan schedule:clear-cache',
+    ]);
+});
+
+test('beside a line with a condition, a line without one is still held to its due times', function (int $minutesAfterRun, string $state): void {
+    $this->travelTo('2026-12-22 12:30:05');
+    scheduleTheReportingWorker()->when(false);
+    runReportingScheduler(app(Schedule::class)->command('ranetrace:work')->everyThirtyMinutes(), withWorker: true);
+
+    $this->travel($minutesAfterRun)->minutes();
+
+    expect(reportingStates()['scheduler'])->toBe($state);
+})->with([
+    'before its next run is due' => [20, 'unknown'],
+    'after it missed one' => [40, 'fail'],
+]);
+
+test('maintenance mode is named on a line with a condition too', function (): void {
+    // In the array cache, so the shared Testbench skeleton gets no down file.
+    Config::set('app.maintenance', ['driver' => 'cache', 'store' => 'array']);
+    runReportingScheduler(scheduleTheReportingWorker()->when(true), withWorker: true);
+    $this->travel(20)->minutes();
+    $this->artisan('down')->run();
+
+    expect(statusJson()['reporting']['scheduler']['detail'])->toContain('the application is in maintenance mode');
+});
+
 test('a scheduled command that is started but never gets to run is a scheduler failure of its own', function (): void {
     $event = scheduleTheReportingWorker();
     runReportingScheduler($event, withWorker: true);

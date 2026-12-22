@@ -42,6 +42,12 @@ class ReportingDiagnosis
      */
     protected const int HEARTBEAT_ANSWER_SECONDS = 15;
 
+    /**
+     * Ends the detail of a scheduler that did not start `ranetrace:work` while
+     * a condition on the schedule line may be what skipped it.
+     */
+    protected const string HELD_BACK = ', and a condition on its schedule line may hold it back';
+
     protected const array PARTS = [
         'scheduler' => 'the scheduler',
         'queue_worker' => 'the queue worker',
@@ -156,14 +162,24 @@ class ReportingDiagnosis
         $lastStarted = $marks['scheduler_started'];
 
         if ($lastStarted === null) {
-            return $this->noRecord($status, 'the scheduler has not started ranetrace:work yet, as far as this package recorded');
+            $detail = 'the scheduler has not started ranetrace:work yet, as far as this package recorded';
+
+            return $this->noRecord($status, $this->workerSchedule->isConditional() ? $detail.self::HELD_BACK : $detail);
         }
 
         if ($lastStarted < $dueAt) {
+            $detail = 'the scheduler last started ranetrace:work '.$this->ago($lastStarted);
             $isLockHeld = array_any($schedule['entries'], fn (array $entry): bool => $entry['lock_held'] === true);
 
+            if (! $isLockHeld && ! app()->isDownForMaintenance() && ! $this->missedCertainRun($lastStarted)) {
+                return $this->unknown(
+                    $detail.self::HELD_BACK,
+                    'Check that condition in the schedule. If it lets ranetrace:work run now, check that the server\'s cron runs php artisan schedule:run every minute',
+                );
+            }
+
             return $this->stopped(
-                'the scheduler last started ranetrace:work '.$this->ago($lastStarted),
+                $detail,
                 $isLockHeld
                     ? 'Its overlap lock is still held, which skips every run. Release it with php artisan schedule:clear-cache'
                     : $this->cronAdvice(),
@@ -243,7 +259,9 @@ class ReportingDiagnosis
             $marks['work_ran'] === null => $this->noRecord($status, 'ranetrace:work has not run yet, so nothing was queued for it'),
             ! $this->isWithin($marks['work_ran'], $this->runInterval()) => $this->unknown(
                 'nothing was queued for it since ranetrace:work last ran, '.$this->ago($marks['work_ran']),
-                'Get the scheduler going first, then run this command again',
+                $this->workerSchedule->isConditional()
+                    ? 'Run this command again once ranetrace:work has run'
+                    : 'Get the scheduler going first, then run this command again',
             ),
             default => $this->unknown(
                 'ranetrace:work runs, but no job of it was queued lately',
@@ -448,9 +466,13 @@ class ReportingDiagnosis
             );
         }
 
+        $when = $this->workerSchedule->isConditional()
+            ? 'once the condition on its schedule line lets ranetrace:work run'
+            : 'in a few minutes';
+
         return $this->unknown(
             $detail,
-            'Run this command again in a few minutes. If it says the same, the scheduler does not run, or this server does not share its cache store with the one that runs it. '.$this->cronAdvice(),
+            "Run this command again {$when}. If it says the same, the scheduler does not run, or this server does not share its cache store with the one that runs it. ".$this->cronAdvice(),
         );
     }
 
@@ -479,6 +501,17 @@ class ReportingDiagnosis
         $queue = BatchConfig::describeQueue($status['config']['queue_landing'], $status['config']['queue_connection'], $status['config']['queue_name']);
 
         return "Check that php artisan queue:work or Horizon runs, and that it listens on this queue: {$queue}";
+    }
+
+    /**
+     * Whether a run was due after the last one the scheduler started, on a
+     * schedule line without a condition that may have skipped it.
+     */
+    protected function missedCertainRun(int $lastStarted): bool
+    {
+        $dueAt = $this->workerSchedule->latestDueAt($this->now() - self::SCHEDULER_GRACE_SECONDS, onlyUnconditional: true);
+
+        return $dueAt !== null && $lastStarted < $dueAt;
     }
 
     /**

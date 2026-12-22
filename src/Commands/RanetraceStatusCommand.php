@@ -385,6 +385,10 @@ class RanetraceStatusCommand extends Command
             ? 'runs every minute'
             : 'runs on the cron expression '.$entry['expression'];
 
+        if ($entry['has_condition']) {
+            $runs .= ' when a condition on its line allows it';
+        }
+
         if (! $entry['without_overlapping']) {
             return $runs.', without an overlap lock';
         }
@@ -415,6 +419,10 @@ class RanetraceStatusCommand extends Command
             return '<fg=cyan>ranetrace:work</> is scheduled, and its overlap lock looks stuck (see Schedule below).';
         }
 
+        if ($this->isConditional($schedule)) {
+            return '<fg=cyan>ranetrace:work</> is scheduled, but a condition on its schedule line may hold it back. If the condition lets it run now, check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs.';
+        }
+
         return '<fg=cyan>ranetrace:work</> is scheduled. Check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs.';
     }
 
@@ -438,6 +446,10 @@ class RanetraceStatusCommand extends Command
 
         if (! $schedule['scheduled']) {
             return 'Check that ranetrace:work runs every minute and that a queue worker processes the batch jobs';
+        }
+
+        if ($this->isConditional($schedule)) {
+            return 'A condition on the schedule line of ranetrace:work may hold it back. If the condition lets it run now, check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs';
         }
 
         return 'Check that the scheduler\'s own cron entry runs schedule:run every minute, and that a queue worker processes the batch jobs';
@@ -471,6 +483,10 @@ class RanetraceStatusCommand extends Command
             return 'ranetrace:work is not in the schedule. Check that whatever runs it does so every minute';
         }
 
+        if ($this->isConditional($schedule)) {
+            return 'ranetrace:work is scheduled, but a condition on its schedule line may hold it back. A run sends at most '.SendBatchToRanetraceJob::MAX_BATCH_ITEMS.' items per feature, so let it run every minute';
+        }
+
         $runsEveryMinute = array_any(
             $schedule['entries'],
             fn (array $entry): bool => WorkerSchedule::runsEveryMinute($entry['expression']),
@@ -481,6 +497,17 @@ class RanetraceStatusCommand extends Command
         }
 
         return 'ranetrace:work is scheduled every minute. Check for a paused feature above, and that a queue worker processes the batch jobs: a run sends at most '.SendBatchToRanetraceJob::MAX_BATCH_ITEMS.' items per feature';
+    }
+
+    /**
+     * Whether every scheduled entry has a condition on its line, so that a
+     * schedule that is kept may still not run the worker.
+     *
+     * @param  ScheduleAnswer  $schedule
+     */
+    protected function isConditional(array $schedule): bool
+    {
+        return array_all($schedule['entries'], fn (array $entry): bool => $entry['has_condition']);
     }
 
     /**

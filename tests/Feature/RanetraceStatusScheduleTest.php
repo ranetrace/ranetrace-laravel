@@ -49,6 +49,7 @@ test('a worker scheduled with a five minute lock gets one healthy line and no wa
             'entries' => [[
                 'command' => 'ranetrace:work',
                 'expression' => '* * * * *',
+                'has_condition' => false,
                 'without_overlapping' => true,
                 'lock_expires_after_minutes' => 5,
                 'lock_held' => false,
@@ -56,6 +57,13 @@ test('a worker scheduled with a five minute lock gets one healthy line and no wa
             ]],
             'warnings' => [],
         ]);
+});
+
+test('a worker whose schedule line has a condition is listed with it', function (): void {
+    app(Schedule::class)->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->unlessBetween('01:00', '02:00');
+
+    expect(statusOutput())->toContain('✓ ranetrace:work runs every minute when a condition on its line allows it, overlap lock expires after 5 minutes')
+        ->and(scheduleStatusJson()['entries'][0]['has_condition'])->toBeTrue();
 });
 
 test('a worker scheduled with the bare withoutOverlapping() is warned about the 24 hour default and given the fix', function (): void {
@@ -152,6 +160,26 @@ test('a stalled drain with no held lock points past the schedule at the cron ent
         ->and($output)->not->toContain('Is the ranetrace:work command scheduled')
         ->and($output)->not->toContain('Ensure ranetrace:work is scheduled')
         ->and(scheduleStatusJson()['warnings'])->toBe([]);
+});
+
+test('a stalled drain under a schedule line with a condition points at the condition before the cron entry', function (): void {
+    stallTheEventsDrain();
+    app(Schedule::class)->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->when(false);
+
+    expect(statusOutput())
+        ->toContain('  ranetrace:work is scheduled, but a condition on its schedule line may hold it back. If the condition lets it run now, check that')
+        ->toContain('• A condition on the schedule line of ranetrace:work may hold it back. If the condition lets it run now, check that')
+        ->not->toContain('ranetrace:work is scheduled. Check that')
+        ->not->toContain('• Check that the scheduler\'s own cron entry');
+});
+
+test('a buffer near capacity under a schedule line with a condition points at the condition', function (): void {
+    fillTheEventsBufferNearCapacity();
+    app(Schedule::class)->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->when(false);
+
+    expect(statusOutput())
+        ->toContain('• ranetrace:work is scheduled, but a condition on its schedule line may hold it back. A run sends at most 1000 items per feature, so let it run every minute')
+        ->not->toContain('ranetrace:work is scheduled every minute');
 });
 
 test('a killed run under the default lock gets both the stuck lock and the expiry warning', function (): void {
