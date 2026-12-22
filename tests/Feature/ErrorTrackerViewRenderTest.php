@@ -3,10 +3,8 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
-use Psr\Log\LoggerInterface;
 use Ranetrace\Php\JavaScript\CaptureScript;
 
 beforeEach(function (): void {
@@ -600,16 +598,11 @@ test('a page renders without the scripts whose routes the route cache does not k
 test('a script left out for its missing route is reported once an hour, with the command that brings it back', function (): void {
     switchScriptsOnWithoutTheirRoutes();
 
-    $warnings = [];
-    $logger = Mockery::mock(LoggerInterface::class);
-    $logger->shouldReceive('warning')->andReturnUsing(function (string $message) use (&$warnings): void {
-        $warnings[] = $message;
-    });
-    Log::shouldReceive('channel')->with('ranetrace_internal')->andReturn($logger);
+    $logger = spyOnInternalLog();
 
     renderWithViewToken('3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
     renderWithViewToken('3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
 
-    expect($warnings)->toHaveCount(1)
-        ->and($warnings[0])->toContain('php artisan route:cache');
+    $logger->shouldHaveReceived('warning')->once();
+    $logger->shouldHaveReceived('warning')->withArgs(fn (string $message): bool => str_contains($message, 'php artisan route:cache'));
 });
