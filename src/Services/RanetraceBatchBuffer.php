@@ -33,9 +33,10 @@ class RanetraceBatchBuffer
     protected string $cacheDriver;
 
     /**
-     * Seconds to block waiting for a buffer's cache lock before giving up.
-     * The critical sections are sub-millisecond, so a short wait lets concurrent
-     * writers serialize instead of dropping their item on the first collision.
+     * Seconds to block waiting for a buffer's cache lock before giving up, so
+     * concurrent writers serialize instead of dropping their item on the first
+     * collision. A holder reads and writes the whole buffer under the lock, so
+     * the time it holds it grows with the buffer.
      */
     protected float $lockWait;
 
@@ -76,8 +77,7 @@ class RanetraceBatchBuffer
         $cacheKey = $this->getCacheKey($type);
 
         // Block briefly for the lock so concurrent writers serialize instead of
-        // dropping their item on the first collision. The wait is short (see
-        // $lockWait) because the critical section below is sub-millisecond.
+        // dropping their item on the first collision (see $lockWait).
         try {
             $isStored = $this->store()->lock($cacheKey.':lock', self::LOCK_SECONDS)->block($this->lockWait, function () use ($type, $cacheKey, $dataItems): bool {
                 $buffer = $this->store()->get($cacheKey, []);
