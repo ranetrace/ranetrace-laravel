@@ -54,6 +54,43 @@ test('it does not take a Cubot phone for a bot, and still takes a bot that names
         ->and($reasonsFor($cubotPhone.' (compatible; ExampleBot/1.0)'))->toContain('User agent contains suspicious term: bot');
 });
 
+test('a browser on a less common platform scores what the same browser scores on a common one', function (string $userAgent, string $commonUserAgent, array $headers): void {
+    $scoreOf = static function (string $userAgent) use ($headers): int {
+        $request = Illuminate\Http\Request::create('/', 'GET');
+        $request->headers->replace(['User-Agent' => $userAgent, 'Accept-Language' => 'nl-NL,nl;q=0.9', ...$headers]);
+
+        return HumanProbabilityScorer::score($request)['score'];
+    };
+
+    expect($scoreOf($userAgent))->toBe($scoreOf($commonUserAgent))->toBeGreaterThanOrEqual(70);
+})->with([
+    'Chrome on ChromeOS' => [
+        'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+        fn (): array => chromePageHeaders(),
+    ],
+    'Firefox on FreeBSD' => [
+        'Mozilla/5.0 (X11; FreeBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0',
+        fn (): array => firefoxAndSafariPageHeaders(),
+    ],
+    'Firefox on OpenBSD' => [
+        'Mozilla/5.0 (X11; OpenBSD amd64; rv:128.0) Gecko/20100101 Firefox/128.0',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0',
+        fn (): array => firefoxAndSafariPageHeaders(),
+    ],
+    'the browser inside an iPhone app' => [
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Instagram 357.0.0.30.107 (iPhone15,2; iOS 18_1; nl_NL; nl; scale=3.00; 1179x2556; 662354125)',
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+        fn (): array => firefoxAndSafariPageHeaders(),
+    ],
+    'the browser inside an iPhone app, on an iOS that sends no Sec-Fetch headers' => [
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1',
+        fn (): array => array_diff_key(firefoxAndSafariPageHeaders(), array_flip(['Sec-Fetch-Site', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest'])),
+    ],
+]);
+
 test('it penalizes missing user agent', function (): void {
     $request = Illuminate\Http\Request::create('/', 'GET');
     $request->headers->remove('User-Agent');
@@ -276,3 +313,38 @@ test('a counter that lost its expiry is given one back rather than counting fore
 
     $this->travelBack();
 });
+
+/**
+ * What Chrome sends when a page is typed into the address bar, besides its
+ * user agent and language.
+ *
+ * @return array<string, string>
+ */
+function chromePageHeaders(): array
+{
+    return [
+        'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+        'Accept-Encoding' => 'gzip, deflate, br, zstd',
+        'Sec-Fetch-Site' => 'none',
+        'Sec-Fetch-Mode' => 'navigate',
+        'Sec-Fetch-Dest' => 'document',
+        'Sec-CH-UA' => '"Chromium";v="140", "Not=A?Brand";v="24", "Google Chrome";v="140"',
+    ];
+}
+
+/**
+ * The same for Firefox and for WebKit, the engine of Safari and of the
+ * browsers inside iPhone apps. Neither sends client hints.
+ *
+ * @return array<string, string>
+ */
+function firefoxAndSafariPageHeaders(): array
+{
+    return [
+        'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Encoding' => 'gzip, deflate, br, zstd',
+        'Sec-Fetch-Site' => 'none',
+        'Sec-Fetch-Mode' => 'navigate',
+        'Sec-Fetch-Dest' => 'document',
+    ];
+}

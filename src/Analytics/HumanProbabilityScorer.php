@@ -39,6 +39,18 @@ class HumanProbabilityScorer
     ];
 
     /**
+     * What a browser's user agent names: an engine or browser, its platform,
+     * then the browser. `X11` stands for every desktop that is neither
+     * Windows nor macOS, ChromeOS and the BSDs included. A browser inside an
+     * iPhone or iPad app names no browser: it ends in `Mobile/` and a build,
+     * with at most the app's name behind it.
+     */
+    protected const string BROWSER_STRUCTURE = '~(?:Mozilla|AppleWebKit|Chrome|Safari|Firefox|Edge|MSIE|Trident).*(?:'
+        .'(?:Windows NT|Macintosh|X11|Linux|Android|iPhone|iPad).*(?:Chrome|Safari|Firefox|Edge|MSIE)'
+        .'|(?:iPhone|iPad).*AppleWebKit.*Mobile/'
+        .')~';
+
+    /**
      * Reasons for scoring adjustments
      */
     protected array $reasons = [];
@@ -130,9 +142,7 @@ class HumanProbabilityScorer
             $score += self::DEFAULT_WEIGHTS['user_agent_suspicious'];
         }
 
-        // Check for browser fingerprint structure
-        // Real browsers typically have a structure with browser name, version, platform info
-        if (preg_match('/(?:Mozilla|AppleWebKit|Chrome|Safari|Firefox|Edge|MSIE|Trident).*(?:Windows NT|Macintosh|Linux|Android|iPhone|iPad).*(?:Chrome|Safari|Firefox|Edge|MSIE)/', $userAgent)) {
+        if (preg_match(self::BROWSER_STRUCTURE, $userAgent)) {
             $this->reasons[] = 'User agent has typical browser structure';
             $score += self::DEFAULT_WEIGHTS['user_agent_variety'];
         } else {
