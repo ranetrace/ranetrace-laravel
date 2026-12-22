@@ -6,6 +6,33 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+**Before you update:** if `CACHE_STORE` is not set in your environment, run `php artisan ranetrace:work` with your queue worker until the buffers are empty. They were in the `file` store and are now in your app's default store. A published `config/ranetrace.php` keeps its own `cache_driver` line until you change it. Also look in `.env` for `RANETRACE_` settings that hold `on` or `yes`: they have to be `true` now.
+
+### Added
+- **`ranetrace:work` deletes Ranetrace's own expired rows from a `database` cache store.** Laravel deletes such a row only when its key is read again, and some keys never are, such as one per page view for the analytics beacon
+- **`ranetrace:status` names an on/off setting that holds another word than true or false.** In `--json` it is `config.switch_warnings`, a list that is empty when there is none
+
+### Changed
+- **Breaking: an on/off setting is on only for `true` or `1`.** `RANETRACE_LOGGING_ENABLED=off` switched logging on, because every word but `false` counted as true. `true`, `false`, `1` and `0` are read as what they say, in any case, and every other word is off, `on` and `yes` included, also for a setting that is on by default. `RANETRACE_ENABLED=on` stops all capture. `ranetrace:work` names the setting and the word in the internal log, at most once an hour
+- **Breaking: the buffers live in the app's default cache store when `RANETRACE_BATCH_CACHE_DRIVER` is not set.** Without `CACHE_STORE` in the environment they went to the `file` store, whatever `cache.default` said, so a worker on another machine never saw them
+- **Breaking: the package requires `laravel/framework` instead of `illuminate/support`.** It already used parts that only the framework has
+- **Only requests for an HTML page count as page visits.** JSON calls, images and Inertia refreshes of part of a page were counted too. Inertia page visits and browser prefetches still count. Visit numbers can go down on upgrade
+- **Each buffer holds at most 6 MB, besides its maximum number of items.** The oldest items are dropped first and the internal log says so. A few thousand large errors made a value that a `database` cache table refuses and that a worker with 128 MB of memory cannot read. A larger buffer shrinks on its next write. The dashboard names both limits
+- **`ranetrace:status` says when a condition on the schedule line may hold `ranetrace:work` back.** With `when()`, `skip()`, `between()` or `unlessBetween()` on the line it blamed the server's cron. It now says it can't tell, without running the condition. Each entry under `schedule` in `--json` has a new `has_condition`
+- **Durations in `ranetrace:status` and on the dashboard use hours and days**: `5h 0m` instead of `300m 0s`
+
+### Fixed
+- **Errors and log lines captured in a database transaction that rolls back arrive.** They were lost with the `database` queue, whose job row was rolled back too, and with a queue that has `after_commit`. The first needs Laravel 12.10 or later. Events still follow the transaction
+- **A capture job that fails no longer queues new capture jobs.** Without a `cache_locks` table, for example, the worker reported each failure to the application's exception handler and log, and Ranetrace queued a new job for each report. The job now tries three times and then fails without being reported
+- **Pages opened through Livewire's `wire:navigate` are counted as visits.** A page loaded ahead on press or hover counts too
+- **Visitors on ChromeOS, FreeBSD and other X11 systems, and in the browsers inside iPhone apps, score like any other browser.** On FreeBSD and inside iPhone apps a visit without a referrer was dropped as a bot
+- **An unknown log level no longer switches the channel off.** `RANETRACE_LOGGING_LEVEL=verbose` means `notice`, an unknown `RANETRACE_INTERNAL_LOGGING_LEVEL` means `debug`, and `ranetrace:work` names the word in the internal log. A level is accepted in any case
+
+### Removed
+- **Breaking: public methods that nothing used.** `RanetraceApiClient::sendErrorBatch()`, `sendJavaScriptErrorBatch()`, `sendEventBatch()`, `sendLogBatch()` and `sendPageVisitBatch()` (use `sendBatchOfType()`), `RanetraceBatchBuffer::getAvailableTypes()` and the `$maxItems` argument of `SendBatchToRanetraceJob`
+
+## [1.13.0] - not released yet
+
 ### Added
 - `ranetrace:status` ends with a new section, "Reporting", that says which of the three things an application needs keeps it from reporting: the scheduler, the queue worker or the key. It says so on evidence, or says what it can't tell yet and why. For the scheduler and the queue worker, `ranetrace:work`, the scheduler's start of it and the heartbeat job now record when they ran, in the batch cache store. For the key, the command makes one request to the API that stores nothing and takes at most 5 seconds; a refused key, an API that can't be reached and a throttled request are three different results. `--json` carries the same under `reporting`. `healthy` and the exit code are as they were. Right after the update the scheduler and the queue worker read as unknown until they have run once
 
