@@ -27,6 +27,7 @@ use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Support\SwitchConfig;
+use Ranetrace\Laravel\Support\WorkerMarks;
 use Ranetrace\Php\Http\ResponsePolicy;
 use Throwable;
 
@@ -558,22 +559,13 @@ class DashboardData
     }
 
     /**
-     * A Unix timestamp stored in the batch cache store under $key, or null
-     * when none is stored or the store cannot be read.
-     *
-     * Numeric strings are accepted as well as ints: the Redis and Memcached
-     * cache stores keep bare numbers un-serialized (to support atomic
-     * increments) and hand them back as numeric strings. An `is_int()` check
-     * would discard a perfectly valid timestamp from those stores and report
-     * the buffer as never drained, the root cause of false "drain stalled"
-     * alarms on a Redis-backed cache.
+     * {@see WorkerMarks::readTimestamp()}, or null when the store cannot be
+     * read.
      */
     protected function readTimestamp(string $key): ?int
     {
         try {
-            $value = BatchConfig::cacheStore()->get($key);
-
-            return is_numeric($value) ? (int) $value : null;
+            return WorkerMarks::readTimestamp($key);
         } catch (Throwable) {
             return null;
         }

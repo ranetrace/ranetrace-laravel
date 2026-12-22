@@ -97,6 +97,25 @@ final class WorkerMarks
     }
 
     /**
+     * A Unix timestamp stored in the batch cache store under $key, or null when
+     * none is stored.
+     *
+     * Numeric strings are accepted as well as ints: the Redis and Memcached
+     * cache stores keep bare numbers un-serialized (to support atomic
+     * increments) and hand them back as numeric strings. An `is_int()` check
+     * would discard a perfectly valid timestamp from those stores and report a
+     * buffer as never drained.
+     *
+     * @throws Throwable When the store cannot be read.
+     */
+    public static function readTimestamp(string $key): ?int
+    {
+        $value = BatchConfig::cacheStore()->get($key);
+
+        return is_numeric($value) ? (int) $value : null;
+    }
+
+    /**
      * An accepted heartbeat counts as a run too: a worker process that was
      * started before the package was updated runs the old job, which writes
      * no mark of its own.
@@ -112,15 +131,5 @@ final class WorkerMarks
     private static function waitingSince(?int $queuedAt, ?int $lastRun): ?int
     {
         return $queuedAt !== null && ($lastRun === null || $lastRun < $queuedAt) ? $queuedAt : null;
-    }
-
-    /**
-     * Redis and Memcached hand a stored number back as a numeric string.
-     */
-    private static function readTimestamp(string $key): ?int
-    {
-        $value = BatchConfig::cacheStore()->get($key);
-
-        return is_numeric($value) ? (int) $value : null;
     }
 }
