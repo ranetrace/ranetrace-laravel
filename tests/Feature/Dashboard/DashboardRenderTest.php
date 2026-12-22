@@ -178,6 +178,18 @@ test('the configuration panel names the batch cache store and queue it was given
         ->and(dashboardPanelValue($html, 'Batch queue'))->toBe('ranetrace');
 });
 
+test('the configuration panel names a setting that is off because of the word it holds', function (): void {
+    config()->set('ranetrace.logging.enabled', 'on');
+
+    $panel = fn (): string => view('ranetrace::dashboard.panels._config', ['status' => app(DashboardData::class)->collectStatus()])->render();
+
+    expect($panel())->toContain(e("RANETRACE_LOGGING_ENABLED is 'on', which is not true or false, so it counts as false"));
+
+    config()->set('ranetrace.logging.enabled', true);
+
+    expect($panel())->not->toContain('which is not true or false');
+});
+
 test('the environment panel reads unknown for every value it was not given', function (): void {
     $html = view('ranetrace::dashboard.panels._environment')->render();
 

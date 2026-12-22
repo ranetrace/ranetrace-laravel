@@ -47,5 +47,9 @@
                 </span>
             </div>
         @endforeach
+
+        @foreach ($cfg['switch_warnings'] ?? [] as $warning)
+            <p class="rt-hint">{{ $warning }}.</p>
+        @endforeach
     </div>
 </section>
