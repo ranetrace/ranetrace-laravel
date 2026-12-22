@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Config;
 use Jaybizzle\CrawlerDetect\CrawlerDetect;
 use Ranetrace\Laravel\Analytics\BotSignals;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
+use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -257,4 +258,33 @@ test('ranetrace:test-analytics leaves a blank excluded path out of the list, as 
         ->and($output)->toContain('1 path(s)')
         ->toContain('/admin/*')
         ->not->toContain('//*');
+});
+
+test('ranetrace:test-analytics names the configured user agent limits among the bot filters', function (): void {
+    Config::set('ranetrace.website_analytics.user_agent', ['min_length' => '20', 'max_length' => '800']);
+
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toContain('Drops user agents under 20 or over 800 characters');
+});
+
+test('ranetrace:test-analytics lists the country and the beacon\'s answer as tracked only while each is on', function (bool $isOn): void {
+    Config::set('ranetrace.website_analytics.country.enabled', $isOn);
+    Config::set('ranetrace.website_analytics.beacon.enabled', $isOn);
+
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and(str_contains($output, 'The two-letter code Cloudflare puts on the request'))->toBe($isOn)
+        ->and(str_contains($output, 'Whether the beacon on the page answered'))->toBe($isOn);
+})->with(['on' => [true], 'off' => [false]]);
+
+test('ranetrace:test-analytics names only bots of the package\'s own list as examples of it', function (): void {
+    [, $output] = artisanRun('ranetrace:test-analytics');
+    preg_match('/Extra bot list\s*\|\s*(.+?), etc\./', $output, $matches);
+    $listedBots = (new ReflectionClassConstant(TrackPageVisit::class, 'DEFAULT_BOT_USER_AGENTS'))->getValue();
+
+    expect($matches[1] ?? '')->not->toBe('')
+        ->and(array_diff(explode(', ', $matches[1]), $listedBots))->toBe([]);
 });

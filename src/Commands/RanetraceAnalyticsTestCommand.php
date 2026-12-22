@@ -128,9 +128,15 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Device type', 'mobile, tablet, desktop, or console'],
                 ['Browser', 'Chrome, Firefox, Safari, Edge, etc.'],
                 ['UTM parameters', 'source, medium, campaign, content, term'],
+                ...(config('ranetrace.website_analytics.country.enabled', true)
+                    ? [['Country', 'The two-letter code Cloudflare puts on the request, from a trusted proxy only']]
+                    : []),
                 ['Session ID (hashed)', 'HMAC-SHA256 (salted) for privacy'],
                 ['User agent (hashed)', 'HMAC-SHA256 (salted) for privacy'],
                 ['Human probability', 'Bot detection score (0-100, integer)'],
+                ...(config('ranetrace.website_analytics.beacon.enabled', false)
+                    ? [['Human verification', 'Whether the beacon on the page answered']]
+                    : []),
             ]
         );
 
@@ -141,10 +147,10 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->table(
             ['Detection method', 'Description'],
             [
-                ['User agent length', 'Filters too short (<10) or too long (>1000) UAs'],
+                ['User agent length', sprintf('Drops user agents under %d or over %d characters', AnalyticsConfig::minUserAgentLength(), AnalyticsConfig::maxUserAgentLength())],
                 ['Suspicious patterns', 'Filters "test", "curl", "wget", "bot", etc.'],
                 ['CrawlerDetect library', 'Detects 40+ known bots and crawlers'],
-                ['Extra bot list', 'GoogleBot, ChatGPT, ClaudeBot, Puppeteer, etc.'],
+                ['Extra bot list', 'ChatGPT-User, ClaudeBot, Slackbot, Puppeteer, etc.'],
                 ['Header validation', 'Requires Accept-Language, validates Accept header'],
                 ['Human probability', 'Requests scored as "bot" are excluded'],
                 ...(config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)
