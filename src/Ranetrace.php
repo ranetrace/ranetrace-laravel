@@ -81,16 +81,13 @@ class Ranetrace
      */
     public static function isOwnJobFailure(Throwable $exception): bool
     {
-        $jobNamespace = __NAMESPACE__.'\\Jobs\\';
-
-        if ($exception instanceof MaxAttemptsExceededException
-            && str_starts_with((string) $exception->job?->resolveName(), $jobNamespace)) {
+        if ($exception instanceof MaxAttemptsExceededException && self::isOwnJobClass((string) $exception->job?->resolveName())) {
             return true;
         }
 
         return array_any(
             $exception->getTrace(),
-            fn (array $frame): bool => str_starts_with($frame['class'] ?? '', $jobNamespace),
+            fn (array $frame): bool => self::isOwnJobClass($frame['class'] ?? ''),
         );
     }
 
@@ -108,12 +105,10 @@ class Ranetrace
      */
     public static function isOwnJobRunning(): bool
     {
-        $jobNamespace = __NAMESPACE__.'\\Jobs\\';
-
         return array_any(
             debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS),
-            fn (array $frame): bool => str_starts_with($frame['class'] ?? '', $jobNamespace)
-                || (($frame['object'] ?? null) instanceof Job && str_starts_with((string) $frame['object']->resolveName(), $jobNamespace)),
+            fn (array $frame): bool => self::isOwnJobClass($frame['class'] ?? '')
+                || (($frame['object'] ?? null) instanceof Job && self::isOwnJobClass((string) $frame['object']->resolveName())),
         );
     }
 
@@ -231,6 +226,11 @@ class Ranetrace
             $sessionIdHash,
             $sensitivePathValues,
         ));
+    }
+
+    private static function isOwnJobClass(string $class): bool
+    {
+        return str_starts_with($class, __NAMESPACE__.'\\Jobs\\');
     }
 
     /**
