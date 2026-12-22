@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel\Support;
 
+use Illuminate\Support\Arr;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 
@@ -361,7 +362,7 @@ class ReportingDiagnosis
             $sentences[] = sprintf(
                 '%s %s.',
                 count($causes) === 1 ? 'The cause is' : 'The causes are',
-                $this->enumerate(array_map(fn (string $part): string => self::PARTS[$part], $causes)),
+                Arr::join(array_map(fn (string $part): string => self::PARTS[$part], $causes), ', ', ' and '),
             );
         } elseif ($unknown === []) {
             $sentences[] = 'All three are fine: the scheduler, the queue worker and the key.';
@@ -394,16 +395,6 @@ class ReportingDiagnosis
     protected function partsInState(array $findings, ReportingState $state): array
     {
         return array_keys(array_filter($findings, fn (array $finding): bool => $finding['state'] === $state));
-    }
-
-    /**
-     * @param  non-empty-list<string>  $names
-     */
-    protected function enumerate(array $names): string
-    {
-        $last = array_pop($names);
-
-        return $names === [] ? $last : implode(', ', $names).' and '.$last;
     }
 
     /**
