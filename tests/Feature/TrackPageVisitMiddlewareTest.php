@@ -417,6 +417,35 @@ test('it filters requests with generic Accept header', function (): void {
     Bus::assertNotDispatched(HandlePageVisitJob::class);
 });
 
+test('only a request for an HTML page is a visit', function (array $headers, bool $isVisit): void {
+    Bus::fake();
+    letEveryScoreThrough();
+
+    visitFrom('203.0.113.7', $headers);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, $isVisit ? 1 : 0);
+})->with([
+    'a browser prefetch' => [['Sec-Purpose' => 'prefetch'], true],
+    'an XHTML page' => [['Accept' => 'application/xhtml+xml'], true],
+    'an HTML page named last and in capitals' => [['Accept' => 'application/xml;q=0.9, TEXT/HTML ;q=0.8'], true],
+    'an Inertia page visit' => [['Accept' => 'text/html, application/xhtml+xml', 'X-Requested-With' => 'XMLHttpRequest', 'X-Inertia' => 'true'], true],
+    'an Inertia refresh of named props' => [[
+        'Accept' => 'text/html, application/xhtml+xml',
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'Orders',
+        'X-Inertia-Partial-Data' => 'orders',
+    ], false],
+    'an Inertia refresh of all but the named props' => [[
+        'Accept' => 'text/html, application/xhtml+xml',
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'Orders',
+        'X-Inertia-Partial-Except' => 'statistics',
+    ], false],
+    'a JSON call' => [['Accept' => 'application/json, text/plain, */*', 'X-Requested-With' => 'XMLHttpRequest'], false],
+    'an image' => [['Accept' => 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'], false],
+    'a type that only starts like HTML' => [['Accept' => 'text/html-fragment'], false],
+]);
+
 test('a request the header checks refuse does not count towards the request frequency of its address', function (string $header, string $value): void {
     Bus::fake();
 

@@ -14,6 +14,7 @@ use Ranetrace\Laravel\Analytics\BotSignals;
 use Ranetrace\Laravel\Analytics\Contracts\RequestFilter;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Analytics\HumanProbabilityScorer;
+use Ranetrace\Laravel\Analytics\PageRequest;
 use Ranetrace\Laravel\Analytics\VisitDataCollector;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Ranetrace;
@@ -170,8 +171,9 @@ class TrackPageVisit
         }
 
         // Page-view analytics is GET-only by design. This structurally excludes
-        // form submissions, broadcasting/auth calls and component-framework XHR
-        // (Livewire, Inertia) without relying on any path matching.
+        // form submissions, broadcasting/auth calls and Livewire updates
+        // without relying on any path matching. Background requests that are
+        // GETs as well are told apart by their headers, in PageRequest.
         if (! $request->isMethod('GET')) {
             return;
         }
@@ -246,16 +248,11 @@ class TrackPageVisit
             return;
         }
 
-        // Real browsers almost always send Accept-Language; bots often
-        // send "*/*" or empty Accept headers. Checked before scoring, which counts
-        // the request towards the frequency penalty of its address: a page's own
+        // Real browsers almost always send Accept-Language, and only a request
+        // for a page is a visit. Checked before scoring, which counts the
+        // request towards the frequency penalty of its address: a page's own
         // background requests would otherwise cost the next page view its visit.
-        if (! $request->header('Accept-Language')) {
-            return;
-        }
-
-        $acceptHeader = $request->header('Accept');
-        if (! $acceptHeader || $acceptHeader === '*/*') {
+        if (! $request->header('Accept-Language') || ! PageRequest::isForPage($request)) {
             return;
         }
 
