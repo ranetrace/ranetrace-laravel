@@ -201,7 +201,7 @@ class DashboardData
             $oldestItem[$feature] = $this->getOldestBufferedTimestamp($feature);
         }
 
-        $maxPerFeature = config('ranetrace.batch.max_buffer_size', 5000);
+        $maxPerFeature = BatchConfig::maxBufferSize();
 
         // Detect drain-stalled buffers. A buffer is stalled only when it holds an
         // item that has genuinely waited too long: the oldest item is older than

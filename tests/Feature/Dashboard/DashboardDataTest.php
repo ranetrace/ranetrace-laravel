@@ -128,6 +128,18 @@ test('ranetrace:status --json is collectStatus() with the schedule and the repor
     expect($commandJson)->toEqual($serviceData);
 });
 
+test('the capacity of a buffer is reported as a number, whatever the environment holds', function (string $configured, int $expected): void {
+    Config::set('ranetrace.batch.max_buffer_size', $configured);
+
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['buffers']['max_per_feature'])->toBe($expected)
+        ->and($status['healthy'])->toBeTrue();
+})->with([
+    'a numeric string' => ['10000', 10000],
+    'blank' => ['', 5000],
+]);
+
 test('an enabled installation with no ingest key is unhealthy', function (): void {
     Config::set('ranetrace.key', null);
 
