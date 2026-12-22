@@ -733,6 +733,43 @@ test('it tracks a request that clears a lowered min_human_score but not the defa
     });
 });
 
+test('a minimum score that is blank or not a number is 70, and one of zero keeps every score', function (mixed $configured, bool $isCaptured): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.min_human_score' => $configured]);
+
+    // Scores between 0 and 70, and passes every other filter.
+    visitFrom('203.0.113.7', ['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) NicheBrowser/3.1']);
+
+    $isCaptured
+        ? Bus::assertDispatched(HandlePageVisitJob::class)
+        : Bus::assertNotDispatched(HandlePageVisitJob::class);
+})->with([
+    'blank' => ['', false],
+    'null' => [null, false],
+    'text' => ['high', false],
+    'zero' => ['0', true],
+]);
+
+test('a version floor that is blank or not a number is 100, and one of zero asks every Chrome for client hints', function (mixed $configured, bool $isCaptured): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.bot_detection.modern_browser_min_version' => $configured]);
+
+    visitFrom('203.0.113.7', ['User-Agent' => chromeUserAgent(100)]);
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    visitFrom('203.0.113.7', ['User-Agent' => chromeUserAgent(99)]);
+
+    $isCaptured
+        ? Bus::assertDispatched(HandlePageVisitJob::class)
+        : Bus::assertNotDispatched(HandlePageVisitJob::class);
+})->with([
+    'blank' => ['', true],
+    'null' => [null, true],
+    'text' => ['recent', true],
+    'zero' => ['0', false],
+]);
+
 test('it does not track non-GET requests even with human browser headers', function (): void {
     Bus::fake();
 

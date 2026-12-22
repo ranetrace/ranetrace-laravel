@@ -69,6 +69,10 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Throttle', $throttleSeconds > 0 ? $throttleSeconds.' seconds' : 'Off, every view counts'],
                 ['User agent min length', AnalyticsConfig::minUserAgentLength()],
                 ['User agent max length', AnalyticsConfig::maxUserAgentLength()],
+                ['Minimum human score', AnalyticsConfig::minHumanScore()],
+                ['Client hints required', config('ranetrace.website_analytics.bot_detection.require_client_hints', true)
+                    ? '✅ From Chrome and Edge '.AnalyticsConfig::modernBrowserMinVersion()
+                    : '❌ No'],
                 ['Excluded paths', count($excludedPaths).' path(s)'],
                 ['Visitor country from Cloudflare', config('ranetrace.website_analytics.country.enabled', true) ? '✅ Yes' : '❌ No'],
                 ...$this->dataCenterRows(),

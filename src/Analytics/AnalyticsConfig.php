@@ -39,6 +39,23 @@ final class AnalyticsConfig
     }
 
     /**
+     * The score a request has to reach for its visit to count.
+     */
+    public static function minHumanScore(): int
+    {
+        return self::number('min_human_score', 70);
+    }
+
+    /**
+     * The Chrome and Edge version from which a request has to carry the
+     * headers those browsers always send.
+     */
+    public static function modernBrowserMinVersion(): int
+    {
+        return self::number('bot_detection.modern_browser_min_version', 100);
+    }
+
+    /**
      * The first path segments whose pages are not counted, in lower case. A
      * blank entry is left out: it would match the home page, whose first
      * segment is empty.

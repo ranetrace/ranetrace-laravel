@@ -288,3 +288,26 @@ test('ranetrace:test-analytics names only bots of the package\'s own list as exa
     expect($matches[1] ?? '')->not->toBe('')
         ->and(array_diff(explode(', ', $matches[1]), $listedBots))->toBe([]);
 });
+
+test('ranetrace:test-analytics names the minimum score and the client hint version floor the middleware uses', function (string $score, string $version, string $shownScore, string $shownHints): void {
+    Config::set('ranetrace.website_analytics.min_human_score', $score);
+    Config::set('ranetrace.website_analytics.bot_detection.modern_browser_min_version', $version);
+
+    [$exitCode, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($exitCode)->toBe(0)
+        ->and($output)->toMatch('/Minimum human score\s*\|\s*'.$shownScore.'\s*\|/')
+        ->toMatch('/Client hints required\s*\|\s*✅ '.$shownHints.'\s*\|/u');
+})->with([
+    'set' => ['50', '120', '50', 'From Chrome and Edge 120'],
+    'blank' => ['', '', '70', 'From Chrome and Edge 100'],
+    'zero' => ['0', '0', '0', 'From Chrome and Edge 0'],
+]);
+
+test('ranetrace:test-analytics says when client hints are not required', function (): void {
+    Config::set('ranetrace.website_analytics.bot_detection.require_client_hints', false);
+
+    [, $output] = artisanRun('ranetrace:test-analytics');
+
+    expect($output)->toMatch('/Client hints required\s*\|\s*❌ No\s*\|/u');
+});

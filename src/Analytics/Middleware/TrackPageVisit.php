@@ -260,8 +260,7 @@ class TrackPageVisit
 
         $humanScore = HumanProbabilityScorer::score($request);
 
-        $minHumanScore = (int) config('ranetrace.website_analytics.min_human_score', 70);
-        if ($humanScore['score'] < $minHumanScore) {
+        if ($humanScore['score'] < AnalyticsConfig::minHumanScore()) {
             return;
         }
 
@@ -594,8 +593,7 @@ class TrackPageVisit
             return false;
         }
 
-        $minVersion = (int) config('ranetrace.website_analytics.bot_detection.modern_browser_min_version', 100);
-        if ((int) $matches[1] < $minVersion) {
+        if ((int) $matches[1] < AnalyticsConfig::modernBrowserMinVersion()) {
             return false;
         }
 
