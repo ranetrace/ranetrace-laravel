@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Event;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
@@ -169,6 +171,40 @@ test('with an ingest key ranetrace:work dispatches one batch job per type that h
         ->assertSuccessful();
 
     Bus::assertDispatchedTimes(SendBatchToRanetraceJob::class, 2);
+});
+
+test('ranetrace:work reads each buffer once per run', function (): void {
+    // A read loads and unserializes the whole buffer.
+    Bus::fake();
+    $buffer = app(RanetraceBatchBuffer::class);
+    $buffer->addItem('errors', ['message' => 'a']);
+    $buffer->addItem('events', ['event_name' => 'e1']);
+
+    $reads = [];
+    Event::listen(function (CacheHit $event) use (&$reads): void {
+        if (in_array($event->key, ['ranetrace:buffer:errors', 'ranetrace:buffer:events'], true)) {
+            $reads[] = $event->key;
+        }
+    });
+
+    $this->artisan('ranetrace:work')->assertSuccessful();
+
+    expect($reads)->toBe(['ranetrace:buffer:errors', 'ranetrace:buffer:events']);
+});
+
+test('ranetrace:work names a pause only for a type that holds items, or for the type it was asked for', function (): void {
+    Bus::fake();
+    $pauseManager = app(RanetracePauseManager::class);
+    $pauseManager->setFeaturePause('events', 900, '429');
+
+    $this->artisan('ranetrace:work')
+        ->expectsOutput('No batches to send.')
+        ->doesntExpectOutputToContain('paused')
+        ->assertSuccessful();
+
+    $this->artisan('ranetrace:work', ['--type' => 'events'])
+        ->expectsOutputToContain("Feature 'events' is paused until")
+        ->assertSuccessful();
 });
 
 test('the backend-unavailable error line speaks in two sentences, with no em-dash', function (): void {

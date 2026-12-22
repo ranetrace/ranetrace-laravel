@@ -72,13 +72,18 @@ class RanetraceWorkCommand extends Command
             return self::SUCCESS;
         }
 
-        $types = $specificType
-            ? [$specificType]
-            : $buffer->getAvailableTypes();
-
+        $types = $specificType !== null ? [$specificType] : RanetraceBatchBuffer::TYPES;
         $sentCount = 0;
 
         foreach ($types as $type) {
+            $count = $buffer->count($type);
+
+            // Only a run that asked for this type is told of its pause while
+            // nothing waits.
+            if ($count === 0 && $specificType === null) {
+                continue;
+            }
+
             $featurePause = $pauseManager->getFeaturePause($type);
 
             if ($pauseManager->isActive($featurePause)) {
@@ -86,8 +91,6 @@ class RanetraceWorkCommand extends Command
 
                 continue;
             }
-
-            $count = $buffer->count($type);
 
             if ($count === 0) {
                 continue;
