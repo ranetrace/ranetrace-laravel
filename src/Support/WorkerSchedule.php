@@ -156,7 +156,7 @@ class WorkerSchedule
                 return self::BLOCKED_BY_ENVIRONMENT;
             }
 
-            return $this->isPaused() && array_all($events, fn (Event $event): bool => ! $event->runsWhenPaused())
+            return $this->isPaused() && array_all($events, fn (Event $event): bool => ! $this->runsWhenPaused($event))
                 ? self::BLOCKED_BY_PAUSE
                 : null;
         } catch (Throwable) {
@@ -175,7 +175,7 @@ class WorkerSchedule
             $due = array_map(
                 fn (Event $event): int => (new CronExpression($event->expression))
                     ->getPreviousRunDate(
-                        Carbon::createFromTimestamp($timestamp, $event->timezone ?? date_default_timezone_get()),
+                        Carbon::createFromTimestamp($timestamp, $event->timezone ?: date_default_timezone_get()),
                         allowCurrentDate: true,
                     )
                     ->getTimestamp(),
@@ -219,6 +219,16 @@ class WorkerSchedule
         return property_exists(Schedule::class, 'pausable')
             && Schedule::$pausable
             && (bool) $this->container->make('cache.store')->get(self::PAUSED_KEY, false);
+    }
+
+    /**
+     * Whether the entry is exempt from a pause. No entry is on a Laravel
+     * version that cannot pause its schedule.
+     */
+    protected function runsWhenPaused(Event $event): bool
+    {
+        // @phpstan-ignore function.alreadyNarrowedType
+        return method_exists($event, 'runsWhenPaused') && $event->runsWhenPaused();
     }
 
     /**
