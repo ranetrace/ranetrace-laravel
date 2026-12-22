@@ -25,6 +25,7 @@ test('it validates event names correctly', function (): void {
     expect(EventTracker::validateEventName('123_event'))->toBeFalse(); // Starts with number
     expect(EventTracker::validateEventName('user@registered'))->toBeFalse(); // Contains special char
     expect(EventTracker::validateEventName(str_repeat('a', 51)))->toBeFalse(); // Too long
+    expect(EventTracker::validateEventName("user_registered\n"))->toBeFalse(); // Ends in a newline
 });
 
 test('it throws exception for invalid event names', function (): void {
