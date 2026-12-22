@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel\Services;
 
-use Closure;
 use Illuminate\Cache\DatabaseStore;
 use Illuminate\Contracts\Queue\Queue as QueueContract;
 use Illuminate\Database\Connection;
@@ -32,7 +31,7 @@ use Throwable;
 final class CaptureDispatcher
 {
     /**
-     * What waits for the open transaction of a connection, by its name.
+     * What is held for the open transaction of a connection, by its name.
      *
      * @var array<string, HeldCaptures>
      */
@@ -62,32 +61,25 @@ final class CaptureDispatcher
             return;
         }
 
-        $isSettled = false;
+        try {
+            if ($isQueued) {
+                dispatch($job);
+            } else {
+                dispatch_sync($job);
+            }
+        } finally {
+            // Also when the dispatch failed, because a transaction in which a
+            // query failed can refuse the job, as on Postgres. MySQL ends the
+            // transaction itself on a deadlock and on a schema change, and PDO
+            // knows about a deadlock only once a later query succeeded. What
+            // was written then stays, whatever Laravel rolls back.
+            $innermost = $connection !== null && self::isTransactionOpen($connection)
+                ? self::openTransactions($connection)->last()
+                : null;
 
-        // Before the dispatch, because a transaction in which a query failed
-        // can refuse the write as well, as on Postgres.
-        if ($connection !== null) {
-            self::afterRollback($connection, function () use ($job, $isQueued, &$isSettled): void {
-                if ($isSettled) {
-                    return;
-                }
-
-                $isSettled = true;
-                $this->dispatchAgain($job, $isQueued, 'Failed to queue a capture again after a rollback');
-            });
-        }
-
-        if ($isQueued) {
-            dispatch($job);
-        } else {
-            dispatch_sync($job);
-        }
-
-        // MySQL ends the transaction itself on a deadlock and on a schema
-        // change, and PDO knows about a deadlock only once a later query
-        // succeeded. What was written then stays, whatever Laravel rolls back.
-        if ($connection !== null && ! $connection->getPdo()->inTransaction()) {
-            $isSettled = true;
+            if ($innermost !== null) {
+                $this->heldFor($connection)->keepCopy($job, $innermost);
+            }
         }
     }
 
@@ -100,7 +92,8 @@ final class CaptureDispatcher
      * the commit itself fails. What waited for it runs now. A transaction that
      * is still open here is one nobody ended. What waits for it is dropped,
      * because it can only be written inside it, and held any longer it would
-     * end up in the work of the next request or job.
+     * end up in the work of the next request or job. The copies of queued jobs
+     * go too, since nothing says whether the transaction kept the jobs.
      */
     public function releaseAll(): void
     {
@@ -113,22 +106,15 @@ final class CaptureDispatcher
                 continue;
             }
 
-            InternalLogger::warning('A database transaction was left open, the captures that waited for it are dropped', [
-                'connection' => $name,
-                'captures' => $held->discard(),
-            ]);
-        }
-    }
+            $dropped = $held->discard();
 
-    /**
-     * Call back when any open transaction of the connection rolls back. The
-     * innermost alone is not enough: on Laravel 12.10 the rollback of an outer
-     * transaction skips the callbacks of an inner one that had committed.
-     */
-    private static function afterRollback(Connection $connection, Closure $callback): void
-    {
-        self::openTransactions($connection)
-            ->each(fn (DatabaseTransactionRecord $transaction) => $transaction->addCallbackForRollback($callback));
+            if ($dropped > 0) {
+                InternalLogger::warning('A database transaction was left open, the captures that waited for it are dropped', [
+                    'connection' => $name,
+                    'captures' => $dropped,
+                ]);
+            }
+        }
     }
 
     /**
@@ -236,44 +222,66 @@ final class CaptureDispatcher
     }
 
     /**
-     * What waits for the open transaction of $connection, which it is told the
-     * end of once.
+     * What is held for the open transaction of $connection, with a callback on
+     * each of its transactions. One on the innermost is not enough: on Laravel
+     * 12.10 the rollback of an outer transaction skips the callbacks of an
+     * inner one that had committed.
      */
     private function heldFor(Connection $connection): HeldCaptures
     {
         $name = (string) $connection->getName();
-        $transaction = self::openTransactions($connection)->firstOrFail();
+        $transactions = self::openTransactions($connection);
+        $outermost = $transactions->firstOrFail();
         $earlier = $this->held[$name] ?? null;
+        $held = $earlier;
 
-        if ($earlier?->transaction === $transaction) {
-            return $earlier;
+        if ($held?->transaction !== $outermost) {
+            $held = $this->held[$name] = new HeldCaptures($connection, $outermost);
+            $outermost->addCallback(fn () => $this->release($held));
         }
 
-        $held = $this->held[$name] = new HeldCaptures($connection, $transaction);
-        $release = function () use ($name, $held): void {
-            if (($this->held[$name] ?? null) === $held) {
-                unset($this->held[$name]);
+        foreach ($transactions as $transaction) {
+            if ($held->watch($transaction)) {
+                $transaction->addCallbackForRollback(fn () => $this->afterRollback($held, $transaction));
             }
-
-            $this->release($held);
-        };
-        $transaction->addCallback($release);
-        $transaction->addCallbackForRollback($release);
+        }
 
         // The transaction before this one ended without its callbacks. What
         // waited for it now waits for this one.
-        if ($earlier !== null) {
+        if ($earlier !== null && $earlier !== $held) {
             $this->release($earlier);
         }
 
         return $held;
     }
 
+    private function afterRollback(HeldCaptures $held, DatabaseTransactionRecord $transaction): void
+    {
+        foreach ($held->takeQueuedIn($transaction) as $job) {
+            $this->dispatchAgain($job, isQueued: true, failureMessage: 'Failed to queue a capture again after a rollback');
+        }
+
+        if ($transaction === $held->transaction) {
+            $this->release($held);
+        }
+    }
+
+    /**
+     * Run what waited for a transaction that ended, and let go of the rest.
+     */
     private function release(HeldCaptures $held): void
     {
-        foreach ($held->take() as $job) {
+        $name = (string) $held->connection->getName();
+
+        if (($this->held[$name] ?? null) === $held) {
+            unset($this->held[$name]);
+        }
+
+        foreach ($held->takeWaiting() as $job) {
             $this->dispatchAgain($job, isQueued: false, failureMessage: 'Failed to buffer a capture held for its transaction');
         }
+
+        $held->discard();
     }
 
     /**

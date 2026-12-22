@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Testing\DatabaseTransactionsManager as TestDatabaseTransactionsManager;
 use Illuminate\Queue\Events\JobQueued;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\WorkerOptions;
@@ -402,6 +404,91 @@ test('each transaction has a limit of its own', function (): void {
         ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(2);
 });
 
+test('a transaction that rolls back queues as many jobs again as a buffer holds', function (): void {
+    DatabaseTables::useQueue();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    DB::beginTransaction();
+    foreach (range(1, 6) as $number) {
+        Log::channel('ranetrace')->error('line '.$number);
+    }
+
+    expect(DB::table('jobs')->count())->toBe(6);
+
+    DB::rollBack();
+    arrivedErrorsAndLogs();
+
+    expect(bufferedMessages())->toBe(['line 1', 'line 2', 'line 3'])
+        ->and(mb_substr_count(internalLogText(), 'in one transaction, later ones are lost if it rolls back'))->toBe(1);
+});
+
+test('a transaction that commits queues every job past the limit', function (): void {
+    DatabaseTables::useQueue();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    DB::transaction(function (): void {
+        foreach (range(1, 6) as $number) {
+            Log::channel('ranetrace')->error('line '.$number);
+        }
+    });
+
+    expect(DB::table('jobs')->count())->toBe(6);
+});
+
+test('the memory a long transaction takes for its queued jobs is bounded', function (): void {
+    DatabaseTables::useQueue();
+    DB::statement('create trigger discard after insert on jobs begin delete from jobs; end');
+    // In debug mode Laravel's own error page listens, and keeps the last hundred queries.
+    Event::forget(QueryExecuted::class);
+    $captures = app(CaptureDispatcher::class);
+    $before = memory_get_usage();
+
+    DB::beginTransaction();
+    foreach (range(1, 200) as $number) {
+        $captures->dispatch(new HandleLogJob(['message' => $number.str_repeat('x', 100_000)]), isQueued: true);
+    }
+
+    gc_collect_cycles();
+
+    expect(memory_get_usage() - $before)->toBeLessThan((int) (RanetraceBatchBuffer::MAX_BUFFER_BYTES * 1.2));
+
+    DB::rollBack();
+});
+
+test('a transaction with many savepoints keeps one callback for each open transaction', function (): void {
+    DatabaseTables::useQueue();
+
+    DB::beginTransaction();
+    DB::beginTransaction();
+    foreach (range(1, 5) as $number) {
+        captureErrorAndLog();
+    }
+
+    $callbacks = app('db.transactions')->callbackApplicableTransactions()
+        ->map(fn (DatabaseTransactionRecord $transaction): int => count($transaction->getCallbacksForRollback()))
+        ->all();
+    DB::rollBack(0);
+
+    expect($callbacks)->toBe([1, 1])
+        ->and(arrivedErrorsAndLogs())->toBe(['errors' => 5, 'logs' => 5]);
+});
+
+test('jobs of a rolled back savepoint are queued again, and those of its committed neighbours are not', function (): void {
+    DatabaseTables::useQueue();
+
+    DB::transaction(function (): void {
+        DB::transaction(fn () => Log::channel('ranetrace')->error('committed'));
+        DB::beginTransaction();
+        DB::transaction(fn () => Log::channel('ranetrace')->error('committed in the rolled back one'));
+        Log::channel('ranetrace')->error('rolled back');
+        DB::rollBack();
+        Log::channel('ranetrace')->error('outer');
+    });
+    arrivedErrorsAndLogs();
+
+    expect(bufferedMessages())->toEqualCanonicalizing(['committed', 'committed in the rolled back one', 'rolled back', 'outer']);
+});
+
 /*
  * The callbacks of a transaction do not always run: one of the application's
  * that throws skips the ones after it, and Laravel 12.10 runs none when the
@@ -476,6 +563,29 @@ test('a queue worker writes between two jobs what a transaction ended without re
     Event::until(new Looping('database', 'default'));
 
     expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+});
+
+test('the transaction a test case wraps around each test holds nothing', function (): void {
+    // It never ends in the test, so what waited for it would never arrive.
+    $transactions = new TestDatabaseTransactionsManager(['app']);
+    app()->instance('db.transactions', $transactions);
+    DB::connection()->setTransactionManager($transactions);
+    bufferInTheDatabase();
+
+    DB::beginTransaction();
+    captureErrorAndLog();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+
+    DB::transaction(function (): void {
+        captureErrorAndLog();
+
+        expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+    });
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 2, 'logs' => 2]);
+
+    DB::rollBack();
 });
 
 test('a buffer whose transaction the server ended is written to at once', function (): void {

@@ -4,28 +4,34 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel\Services;
 
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use WeakMap;
 
 /**
  * The errors and log lines held for one database transaction, the outermost of
- * its connection.
+ * its connection: the jobs that wait for its end to run, and copies of the ones
+ * it queued, to queue again when it rolls back.
  *
- * They wait in memory, so there is a limit: that of the buffer they go to, in
+ * They are in memory, so there is a limit: that of the buffer they go to, in
  * items and in bytes, for each type apart. More than a buffer holds would only
  * push itself out of it, and errors do not make way for log lines there either.
  * A job is held serialized, so that the memory it takes is what is counted.
+ *
+ * @phpstan-type HeldJob array{job: string, queuedIn: ?DatabaseTransactionRecord}
  */
 final class HeldCaptures
 {
     /**
-     * Jobs that have not run, by class, oldest first.
+     * By job class, oldest first. `queuedIn` is the innermost transaction the
+     * job was queued in, null for one that waits to run.
      *
-     * @var array<class-string, list<string>>
+     * @var array<class-string, list<HeldJob>>
      */
     private array $jobs = [];
 
@@ -36,56 +42,153 @@ final class HeldCaptures
 
     private bool $isLimitLogged = false;
 
+    /**
+     * The transactions that say when they roll back.
+     *
+     * @var WeakMap<DatabaseTransactionRecord, true>
+     */
+    private WeakMap $watched;
+
     public function __construct(
         public readonly Connection $connection,
         public readonly DatabaseTransactionRecord $transaction,
-    ) {}
+    ) {
+        $this->watched = new WeakMap;
+    }
+
+    /**
+     * Mark a transaction as one that says when it rolls back. True the first
+     * time.
+     */
+    public function watch(DatabaseTransactionRecord $transaction): bool
+    {
+        if (isset($this->watched[$transaction])) {
+            return false;
+        }
+
+        return $this->watched[$transaction] = true;
+    }
 
     /**
      * Hold a job until the transaction has ended. Past the limit the oldest go.
      */
     public function hold(HandleErrorJob|HandleLogJob $job): void
     {
-        $serialized = serialize($job);
-        $this->jobs[$job::class][] = $serialized;
-        $this->bytes[$job::class] = ($this->bytes[$job::class] ?? 0) + mb_strlen($serialized, '8bit');
+        $this->add($job::class, serialize($job), null);
 
-        while (count($this->jobs[$job::class]) > BatchConfig::maxBufferSize() || $this->bytes[$job::class] > RanetraceBatchBuffer::MAX_BUFFER_BYTES) {
-            $this->bytes[$job::class] -= mb_strlen((string) array_shift($this->jobs[$job::class]), '8bit');
+        while ($this->isOverLimit($job::class)) {
+            $oldest = array_shift($this->jobs[$job::class]);
+            $this->bytes[$job::class] -= mb_strlen($oldest['job'] ?? '', '8bit');
             $this->logLimitOnce($job, 'Too many captures in one transaction, oldest dropped');
         }
     }
 
     /**
-     * Drop every job, and say how many there were.
+     * Keep a copy of a job that was queued in $transaction. Past the limit none
+     * is kept, since the job itself is in the queue when nothing rolls back.
      */
-    public function discard(): int
+    public function keepCopy(HandleErrorJob|HandleLogJob $job, DatabaseTransactionRecord $transaction): void
     {
-        $count = array_sum(array_map(count(...), $this->jobs));
-        $this->jobs = $this->bytes = [];
+        $serialized = serialize($job);
 
-        return $count;
+        if ($this->isOverLimit($job::class, 1, mb_strlen($serialized, '8bit'))) {
+            $this->logLimitOnce($job, 'Too many captures in one transaction, later ones are lost if it rolls back');
+
+            return;
+        }
+
+        $this->add($job::class, $serialized, $transaction);
     }
 
     /**
-     * Take every job out, each at the moment it is asked for, so its memory is
-     * free again before the next one runs.
+     * Take out the jobs that wait to run.
      *
      * @return iterable<HandleErrorJob|HandleLogJob>
      */
-    public function take(): iterable
+    public function takeWaiting(): iterable
     {
-        $jobsByClass = $this->jobs;
+        return $this->take(fn (?DatabaseTransactionRecord $queuedIn): bool => $queuedIn === null);
+    }
+
+    /**
+     * Take out the copies of the jobs that went with $transaction when it
+     * rolled back: those queued in it, and in the ones inside it, also when
+     * those had committed.
+     *
+     * @return iterable<HandleErrorJob|HandleLogJob>
+     */
+    public function takeQueuedIn(DatabaseTransactionRecord $transaction): iterable
+    {
+        return $this->take(function (?DatabaseTransactionRecord $queuedIn) use ($transaction): bool {
+            while ($queuedIn !== null && $queuedIn !== $transaction) {
+                $queuedIn = $queuedIn->parent;
+            }
+
+            return $queuedIn === $transaction;
+        });
+    }
+
+    /**
+     * Drop everything, and say how many jobs still waited to run.
+     */
+    public function discard(): int
+    {
+        $waiting = array_filter(array_merge(...array_values($this->jobs)), fn (array $held): bool => $held['queuedIn'] === null);
         $this->jobs = $this->bytes = [];
 
-        foreach (array_keys($jobsByClass) as $class) {
-            $newestFirst = array_reverse($jobsByClass[$class]);
-            unset($jobsByClass[$class]);
+        return count($waiting);
+    }
 
-            while ($newestFirst !== []) {
-                yield unserialize(array_pop($newestFirst));
+    /**
+     * Each job is made at the moment it is asked for, and its serialized form
+     * is let go of then, so that few of them are in memory twice.
+     *
+     * @param  Closure(?DatabaseTransactionRecord): bool  $isTaken
+     * @return iterable<HandleErrorJob|HandleLogJob>
+     */
+    private function take(Closure $isTaken): iterable
+    {
+        $newestFirst = [];
+
+        foreach ($this->jobs as $class => $jobs) {
+            foreach ($jobs as $index => $held) {
+                if ($isTaken($held['queuedIn'])) {
+                    $newestFirst[] = $held['job'];
+                    $this->bytes[$class] -= mb_strlen($held['job'], '8bit');
+                    unset($jobs[$index]);
+                }
             }
+
+            $this->jobs[$class] = array_values($jobs);
         }
+
+        unset($jobs, $held);
+        $newestFirst = array_reverse($newestFirst);
+
+        while ($newestFirst !== []) {
+            yield unserialize(array_pop($newestFirst));
+        }
+    }
+
+    /**
+     * @param  class-string  $class
+     */
+    private function add(string $class, string $job, ?DatabaseTransactionRecord $queuedIn): void
+    {
+        $this->jobs[$class][] = ['job' => $job, 'queuedIn' => $queuedIn];
+        $this->bytes[$class] = ($this->bytes[$class] ?? 0) + mb_strlen($job, '8bit');
+    }
+
+    /**
+     * Whether the jobs of a class are past the limit, with $moreJobs of
+     * $moreBytes added.
+     *
+     * @param  class-string  $class
+     */
+    private function isOverLimit(string $class, int $moreJobs = 0, int $moreBytes = 0): bool
+    {
+        return count($this->jobs[$class] ?? []) + $moreJobs > BatchConfig::maxBufferSize()
+            || ($this->bytes[$class] ?? 0) + $moreBytes > RanetraceBatchBuffer::MAX_BUFFER_BYTES;
     }
 
     private function logLimitOnce(HandleErrorJob|HandleLogJob $job, string $message): void
