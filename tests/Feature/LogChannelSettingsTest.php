@@ -6,6 +6,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
+use Monolog\Level;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Support\InternalLogger;
 
@@ -106,3 +107,91 @@ test('a ranetrace channel the host defined keeps its own level, and takes the pa
     'blank' => ['', ['warning', 'error']],
     'null' => [null, ['warning', 'error']],
 ]);
+
+// --- a level that does not exist, or in another case ---
+
+test('the ranetrace channel accepts a level in any case, and sends from notice up for one that does not exist', function (mixed $configured, array $sentLevels): void {
+    Bus::fake();
+    logStackWithRanetrace();
+    Config::set('logging.channels', Arr::except(config('logging.channels'), 'ranetrace'));
+    registerWithSetting('logging', 'level', $configured);
+
+    foreach (['info', 'notice', 'error'] as $level) {
+        Log::channel('mixed')->log($level, 'a line');
+    }
+
+    $sent = Bus::dispatched(HandleLogJob::class)->map(fn (HandleLogJob $job): string => $job->getLogData()['level'])->all();
+
+    expect($sent)->toBe($sentLevels)
+        ->and(storage_path('logs/emergency.log'))->not->toBeFile();
+})->with([
+    'a word that is not a level' => ['verbose', ['notice', 'error']],
+    'a number that is not a level' => ['7', ['notice', 'error']],
+    'true' => [true, ['notice', 'error']],
+    'upper case' => ['ERROR', ['error']],
+    'mixed case' => ['Info', ['info', 'notice', 'error']],
+    'a level of Monolog' => [Level::Error, ['error']],
+    'a number of Monolog' => ['400', ['error']],
+]);
+
+test('a level that does not exist on a ranetrace channel the host defined means notice', function (): void {
+    Bus::fake();
+    logStackWithRanetrace();
+    Config::set('logging.channels.ranetrace', ['driver' => 'ranetrace', 'level' => 'verbose']);
+    registerWithSetting('logging', 'level', 'error');
+
+    foreach (['info', 'notice'] as $level) {
+        Log::channel('mixed')->log($level, 'a line');
+    }
+
+    expect(Bus::dispatched(HandleLogJob::class))->toHaveCount(1)
+        ->and(storage_path('logs/emergency.log'))->not->toBeFile();
+});
+
+test('the internal log accepts a level in any case, and writes from debug up for one that does not exist', function (string $configured, bool $isDebugWritten): void {
+    registerWithSetting('internal_logging', 'level', $configured);
+
+    InternalLogger::debug('a debug line');
+    InternalLogger::warning('a warning line');
+
+    expect(str_contains(internalLogText(), 'a debug line'))->toBe($isDebugWritten)
+        ->and(internalLogText())->toContain('a warning line')
+        ->and(storage_path('logs/emergency.log'))->not->toBeFile();
+})->with([
+    'a word that is not a level' => ['verbose', true],
+    'upper case' => ['WARNING', false],
+]);
+
+test('a work run names the setting and the word that is not a level, once an hour', function (): void {
+    Bus::fake();
+    // An hour later is the same day, so the same file.
+    $this->travelTo(today()->setTime(12, 0));
+    registerWithSetting('internal_logging', 'level', 'loud');
+    registerWithSetting('logging', 'level', 'verbose');
+
+    $this->artisan('ranetrace:work');
+    $this->artisan('ranetrace:work');
+
+    $loud = "RANETRACE_INTERNAL_LOGGING_LEVEL is 'loud', which is not a log level, so 'debug' is used";
+    $verbose = "RANETRACE_LOGGING_LEVEL is 'verbose', which is not a log level, so 'notice' is used";
+    expect(mb_substr_count(internalLogText(), $loud, 'UTF-8'))->toBe(1)
+        ->and(mb_substr_count(internalLogText(), $verbose, 'UTF-8'))->toBe(1);
+
+    $this->travel(1)->hours();
+    $this->artisan('ranetrace:work');
+
+    expect(mb_substr_count(internalLogText(), $verbose, 'UTF-8'))->toBe(2);
+});
+
+test('a work run says nothing about levels that exist or are blank, or about a channel that is off', function (): void {
+    Bus::fake();
+    registerWithSetting('internal_logging', 'level', '');
+    registerWithSetting('logging', 'level', 'NOTICE');
+    $this->artisan('ranetrace:work');
+
+    registerWithSetting('logging', 'enabled', false);
+    Config::set('ranetrace.logging.level', 'verbose');
+    $this->artisan('ranetrace:work');
+
+    expect(internalLogText())->not->toContain('is not a log level');
+});

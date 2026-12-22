@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Ranetrace\Laravel\Jobs\RefreshDataCenterRangesJob;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
+use Ranetrace\Laravel\Logging\LoggingConfig;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\ExpiredCacheRows;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -38,6 +39,7 @@ class RanetraceWorkCommand extends Command
         }
 
         WorkerMarks::record(WorkerMarks::WORK_RAN_KEY);
+        LoggingConfig::warnAboutUnknownLevels();
 
         // Pause/buffer state lives in the cache and dispatch hits the queue. If
         // either backend is down, fail cleanly (log + non-zero exit) instead of
