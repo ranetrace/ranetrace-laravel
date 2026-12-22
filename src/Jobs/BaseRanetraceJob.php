@@ -10,6 +10,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Queue\SerializesModels;
+use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
@@ -61,6 +62,24 @@ abstract class BaseRanetraceJob implements ShouldQueue
      * Nothing is sent from here, the batch job does that.
      */
     abstract protected function capture(RanetraceBatchBuffer $buffer): void;
+
+    /**
+     * Buffer the items of several jobs of one class in one write, in place of
+     * running each. May throw what the buffer throws.
+     *
+     * It is here because {@see Ranetrace::isOwnJobRunning()} knows the
+     * package's own work by a frame of a job class. Without one, a query or
+     * cache listener of the application that logs would capture this write.
+     *
+     * @param  non-empty-list<HandleErrorJob|HandleLogJob>  $jobs
+     * @return bool What {@see RanetraceBatchBuffer::addItems()} answers.
+     */
+    public static function bufferTogether(RanetraceBatchBuffer $buffer, array $jobs): bool
+    {
+        $items = array_map(fn (HandleErrorJob|HandleLogJob $job): ?array => $job->bufferedItem(), $jobs);
+
+        return $buffer->addItems($jobs[0]->bufferType(), array_values(array_filter($items, is_array(...))));
+    }
 
     /**
      * Buffer the captured item, and let no failure out to a queue worker. The

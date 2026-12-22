@@ -15,8 +15,8 @@ use WeakMap;
 
 /**
  * The errors and log lines held for one database transaction, the outermost of
- * its connection: the jobs that wait for its end to run, and copies of the ones
- * it queued, to queue again when it rolls back.
+ * its connection: the jobs whose items wait for its end to be buffered, and
+ * copies of the ones it queued, to queue again when it rolls back.
  *
  * They are in memory, so there is a limit: that of the buffer they go to, in
  * items and in bytes, for each type apart. More than a buffer holds would only
@@ -29,7 +29,7 @@ final class HeldCaptures
 {
     /**
      * By job class, oldest first. `queuedIn` is the innermost transaction the
-     * job was queued in, null for one that waits to run.
+     * job was queued in, null for one that waits.
      *
      * @var array<class-string, list<HeldJob>>
      */
@@ -101,13 +101,27 @@ final class HeldCaptures
     }
 
     /**
-     * Take out the jobs that wait to run.
+     * Take out the jobs that wait, in groups of one class and at most
+     * $groupSize jobs, each class oldest first.
      *
-     * @return iterable<HandleErrorJob|HandleLogJob>
+     * @return iterable<non-empty-list<HandleErrorJob|HandleLogJob>>
      */
-    public function takeWaiting(): iterable
+    public function takeWaiting(int $groupSize): iterable
     {
-        return $this->take(fn (?DatabaseTransactionRecord $queuedIn): bool => $queuedIn === null);
+        $group = [];
+
+        foreach ($this->take(fn (?DatabaseTransactionRecord $queuedIn): bool => $queuedIn === null) as $job) {
+            if ($group !== [] && (count($group) >= $groupSize || $job::class !== $group[0]::class)) {
+                yield $group;
+                $group = [];
+            }
+
+            $group[] = $job;
+        }
+
+        if ($group !== []) {
+            yield $group;
+        }
     }
 
     /**
@@ -129,7 +143,7 @@ final class HeldCaptures
     }
 
     /**
-     * Drop everything, and say how many jobs still waited to run.
+     * Drop everything, and say how many jobs still waited.
      */
     public function discard(): int
     {

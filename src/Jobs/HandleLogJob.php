@@ -22,12 +22,21 @@ class HandleLogJob extends BaseRanetraceJob
         return $this->logData;
     }
 
+    /**
+     * The item this job buffers: the captured data held to the allowed keys
+     * and the per-item byte budget, or null when it is over that budget.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function bufferedItem(): ?array
+    {
+        return $this->filterPayload($this->logData);
+    }
+
     protected function capture(RanetraceBatchBuffer $buffer): void
     {
-        $payload = $this->filterPayload($this->logData);
-
         // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, $payload);
+        $this->bufferOrRelease($buffer, $this->bufferedItem());
     }
 
     protected function bufferType(): string

@@ -13,6 +13,7 @@ use Illuminate\Queue\FailoverQueue;
 use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Queue;
+use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
 use Ranetrace\Laravel\Jobs\HandleErrorJob;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Support\BatchConfig;
@@ -31,6 +32,19 @@ use Throwable;
 final class CaptureDispatcher
 {
     /**
+     * How many held captures are written at once. Each write reads and stores
+     * the whole buffer, so a full hold, which the application's commit waits
+     * for, takes twenty of them. A write that fails costs only its own group.
+     */
+    private const int GROUP_SIZE = 250;
+
+    /**
+     * A write that fails after more seconds than this is one of a store that
+     * is down, where the next would keep the application waiting as long.
+     */
+    private const float SLOW_FAILURE_SECONDS = 1.0;
+
+    /**
      * What is held for the open transaction of a connection, by its name.
      *
      * @var array<string, HeldCaptures>
@@ -43,11 +57,12 @@ final class CaptureDispatcher
      * rollback. May throw what the dispatch throws.
      *
      * A job that runs at once and would write to the buffer inside a
-     * transaction waits for the end of the outermost one instead. The buffer
-     * is one value that every process reads and writes, and a transaction may
-     * go on reading it as it was at its first query, as on MySQL. Written from
-     * there, it would bring back items that were sent since and lose those of
-     * other processes. Its lock would also keep every other process waiting.
+     * transaction does not run. Its item waits for the end of the outermost
+     * one, and is written together with the others that did. The buffer is one
+     * value that every process reads and writes, and a transaction may go on
+     * reading it as it was at its first query, as on MySQL. Written from there,
+     * it would bring back items that were sent since and lose those of other
+     * processes. Its lock would also keep every other process waiting.
      */
     public function dispatch(HandleErrorJob|HandleLogJob $job, bool $isQueued): void
     {
@@ -89,11 +104,12 @@ final class CaptureDispatcher
      *
      * A transaction can end without its callbacks: one of the application's
      * that throws skips the ones after it, and Laravel 12.10 runs none when
-     * the commit itself fails. What waited for it runs now. A transaction that
-     * is still open here is one nobody ended. What waits for it is dropped,
-     * because it can only be written inside it, and held any longer it would
-     * end up in the work of the next request or job. The copies of queued jobs
-     * go too, since nothing says whether the transaction kept the jobs.
+     * the commit itself fails. What waited for it is written now. A
+     * transaction that is still open here is one nobody ended. What waits for
+     * it is dropped, because it can only be written inside it, and held any
+     * longer it would end up in the work of the next request or job. The
+     * copies of queued jobs go too, since nothing says whether the transaction
+     * kept the jobs.
      */
     public function releaseAll(): void
     {
@@ -258,7 +274,7 @@ final class CaptureDispatcher
     private function afterRollback(HeldCaptures $held, DatabaseTransactionRecord $transaction): void
     {
         foreach ($held->takeQueuedIn($transaction) as $job) {
-            $this->dispatchAgain($job, isQueued: true, failureMessage: 'Failed to queue a capture again after a rollback');
+            $this->queueAgain($job);
         }
 
         if ($transaction === $held->transaction) {
@@ -267,7 +283,9 @@ final class CaptureDispatcher
     }
 
     /**
-     * Run what waited for a transaction that ended, and let go of the rest.
+     * Write what waited for a transaction that ended, and let go of the rest.
+     * The application's commit or rollback goes on after this, so nothing is
+     * thrown, and a buffer that keeps it waiting is given up on.
      */
     private function release(HeldCaptures $held): void
     {
@@ -277,24 +295,87 @@ final class CaptureDispatcher
             unset($this->held[$name]);
         }
 
-        foreach ($held->takeWaiting() as $job) {
-            $this->dispatchAgain($job, isQueued: false, failureMessage: 'Failed to buffer a capture held for its transaction');
+        $notStored = 0;
+        $reason = null;
+        $givenUp = [];
+
+        foreach ($held->takeWaiting(self::GROUP_SIZE) as $jobs) {
+            $class = $jobs[0]::class;
+
+            if (isset($givenUp[$class])) {
+                $notStored += count($jobs);
+
+                continue;
+            }
+
+            $startedAt = now();
+
+            try {
+                if ($this->holdAgain($jobs) || BaseRanetraceJob::bufferTogether(app(RanetraceBatchBuffer::class), $jobs)) {
+                    continue;
+                }
+
+                // A `database` store throws when it refuses a write, so this
+                // is the lock, and the wait for it is over.
+                $reason ??= 'the lock of the buffer was not free in time';
+                $givenUp[$class] = true;
+            } catch (Throwable $exception) {
+                $reason ??= $exception->getMessage();
+
+                if ($startedAt->diffInSeconds(now()) > self::SLOW_FAILURE_SECONDS) {
+                    $givenUp[$class] = true;
+                }
+            }
+
+            $notStored += count($jobs);
         }
 
         $held->discard();
+
+        if ($notStored > 0) {
+            InternalLogger::error('Failed to buffer captures held for their transaction', [
+                'connection' => $name,
+                'not_stored' => $notStored,
+                'exception' => $reason,
+            ]);
+        }
     }
 
     /**
-     * Dispatch from the application's own commit or rollback, which must go on
-     * whatever happens here. An inner transaction that rolled back leaves the
-     * outer ones open, and dispatch() holds the job against those again.
+     * Hold the jobs for the transaction their buffer's connection is in by
+     * now, if any: a callback or a listener of the application may have opened
+     * one since the last ended.
+     *
+     * @param  non-empty-list<HandleErrorJob|HandleLogJob>  $jobs
      */
-    private function dispatchAgain(HandleErrorJob|HandleLogJob $job, bool $isQueued, string $failureMessage): void
+    private function holdAgain(array $jobs): bool
+    {
+        $connection = self::openTransactionConnection($jobs[0], isQueued: false);
+
+        if ($connection === null) {
+            return false;
+        }
+
+        $held = $this->heldFor($connection);
+
+        foreach ($jobs as $job) {
+            $held->hold($job);
+        }
+
+        return true;
+    }
+
+    /**
+     * Queue from the application's own rollback, which must go on whatever
+     * happens here. An inner transaction that rolled back leaves the outer
+     * ones open, and dispatch() keeps a copy of the job for those again.
+     */
+    private function queueAgain(HandleErrorJob|HandleLogJob $job): void
     {
         try {
-            $this->dispatch($job, $isQueued);
+            $this->dispatch($job, isQueued: true);
         } catch (Throwable $exception) {
-            InternalLogger::error($failureMessage, [
+            InternalLogger::error('Failed to queue a capture again after a rollback', [
                 'job_class' => $job::class,
                 'exception' => $exception->getMessage(),
             ]);

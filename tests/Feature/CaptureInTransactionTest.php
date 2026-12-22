@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Cache\Events\WritingKey;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\Events\QueryExecuted;
@@ -15,6 +17,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Ranetrace\Laravel\Facades\Ranetrace;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Services\CaptureDispatcher;
@@ -60,6 +64,36 @@ function bufferInTheDatabase(): void
     DatabaseTables::useCacheStore();
     Config::set('ranetrace.errors.queue', false);
     Config::set('ranetrace.logging.queue', false);
+}
+
+/**
+ * Log 'line 1' and so on, from $first to $last.
+ */
+function holdLines(int $first, int $last): void
+{
+    foreach (range($first, $last) as $number) {
+        Log::channel('ranetrace')->error('line '.$number);
+    }
+}
+
+/**
+ * Count how often each type's buffer is written, by type.
+ *
+ * @return ArrayObject<string, int>
+ */
+function countBufferWrites(): ArrayObject
+{
+    $writes = new ArrayObject;
+
+    Event::listen(function (KeyWritten $event) use ($writes): void {
+        $type = Str::after($event->key, 'ranetrace:buffer:');
+
+        if (in_array($type, RanetraceBatchBuffer::TYPES, true)) {
+            $writes[$type] = ($writes[$type] ?? 0) + 1;
+        }
+    });
+
+    return $writes;
 }
 
 /**
@@ -349,8 +383,138 @@ test('a held capture that cannot be buffered stops neither the next one nor the 
 
     expect($isTold)->toBeTrue()
         ->and(arrivedErrorsAndLogs())->toBe(['errors' => 0, 'logs' => 1])
-        ->and(mb_substr_count(internalLogText(), 'Failed to buffer a capture held for its transaction'))->toBe(1);
+        ->and(mb_substr_count(internalLogText(), 'Failed to buffer captures held for their transaction'))->toBe(1);
 })->with(['commit', 'rollback']);
+
+/*
+ * Each write of the buffer reads and stores all of it, and the application's
+ * commit waits for what is written here.
+ */
+test('what was held for a transaction is written in groups', function (): void {
+    bufferInTheDatabase();
+    $writes = countBufferWrites();
+
+    DB::transaction(function (): void {
+        captureErrorAndLog('line 1');
+        holdLines(2, 600);
+        captureErrorAndLog('line 601');
+    });
+
+    expect($writes->getArrayCopy())->toBe(['errors' => 1, 'logs' => 3])
+        ->and(bufferedMessages('errors'))->toBe(['line 1', 'line 601'])
+        ->and(bufferedMessages())->toBe(array_map(fn (int $number): string => 'line '.$number, range(1, 601)));
+});
+
+test('a held item is the one its job would have buffered', function (): void {
+    bufferInTheDatabase();
+    $job = fn (): HandleLogJob => new HandleLogJob(['message' => str_repeat('x', 100_000), 'level' => 'error', 'unknown' => 'dropped']);
+    $tooLarge = fn (): HandleLogJob => new HandleLogJob(['message' => NAN]);
+    $captures = app(CaptureDispatcher::class);
+
+    $captures->dispatch($job(), isQueued: false);
+    DB::transaction(function () use ($captures, $job, $tooLarge): void {
+        $captures->dispatch($tooLarge(), isQueued: false);
+        $captures->dispatch($job(), isQueued: false);
+    });
+
+    [$atOnce, $held] = array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:logs'), 'data');
+    expect($held)->toBe($atOnce)
+        ->and(array_keys($held))->toBe(['message', 'level'])
+        ->and((new RanetraceBatchBuffer)->count('logs'))->toBe(2);
+});
+
+test('a group that cannot be stored costs only its own items', function (): void {
+    bufferInTheDatabase();
+    DB::statement("create trigger refuse before insert on cache when new.value like '%line 300\"%' begin select raise(abort, 'refused'); end");
+
+    DB::transaction(fn () => holdLines(1, 700));
+
+    expect(bufferedMessages())->toHaveCount(450)
+        ->toContain('line 250', 'line 501')
+        ->not->toContain('line 251')
+        ->and(mb_substr_count(internalLogText(), 'Failed to buffer captures held for their transaction'))->toBe(1)
+        ->and(internalLogText())->toContain('"not_stored":250');
+});
+
+test('a commit waits once for a lock that another process keeps', function (): void {
+    bufferInTheDatabase();
+    Sleep::fake(syncWithCarbon: true);
+    BatchConfig::cacheStore()->getStore()->lock('ranetrace:buffer:logs:lock', 60)->acquire();
+    $startedAt = now();
+
+    DB::transaction(function (): void {
+        holdLines(1, 700);
+        Ranetrace::report(new RuntimeException('the error'));
+    });
+
+    expect($startedAt->diffInSeconds(now()))->toBeLessThanOrEqual(1)
+        ->and(bufferedMessages())->toBe([])
+        ->and(bufferedMessages('errors'))->toBe(['the error'])
+        ->and(mb_substr_count(internalLogText(), 'Failed to buffer captures held for their transaction'))->toBe(1)
+        ->and(internalLogText())->toContain('"not_stored":700');
+});
+
+test('a commit waits once for a store that takes long to fail', function (): void {
+    bufferInTheDatabase();
+    $attempts = 0;
+    Event::listen(function (WritingKey $event) use (&$attempts): void {
+        $attempts++;
+        $this->travel(30)->seconds();
+        throw new RuntimeException('the store is gone');
+    });
+
+    DB::transaction(fn () => holdLines(1, 700));
+
+    expect($attempts)->toBe(1)
+        ->and(internalLogText())->toContain('"not_stored":700')
+        ->toContain('the store is gone');
+});
+
+test('what was held is held again when a callback of the application opened a transaction', function (): void {
+    bufferInTheDatabase();
+    $writes = countBufferWrites();
+
+    DB::beginTransaction();
+    DB::afterCommit(fn () => DB::beginTransaction());
+    captureErrorAndLog();
+    DB::commit();
+
+    expect(DB::transactionLevel())->toBe(1)
+        ->and($writes->getArrayCopy())->toBe([]);
+
+    DB::rollBack();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+});
+
+test('the groups left are held again when a listener opens a transaction between two of them', function (): void {
+    bufferInTheDatabase();
+    $isOpened = false;
+    Event::listen(function (KeyWritten $event) use (&$isOpened): void {
+        if (! $isOpened && $event->key === 'ranetrace:buffer:logs') {
+            $isOpened = true;
+            DB::beginTransaction();
+        }
+    });
+
+    DB::transaction(fn () => holdLines(1, 700));
+
+    expect(bufferedMessages())->toHaveCount(250);
+
+    DB::commit();
+
+    expect(bufferedMessages())->toBe(array_map(fn (int $number): string => 'line '.$number, range(1, 700)));
+});
+
+test('a query listener that logs does not log the queries that write what was held', function (): void {
+    bufferInTheDatabase();
+    DB::transaction(function (): void {
+        captureErrorAndLog();
+        DB::listen(fn (QueryExecuted $query) => Log::channel('ranetrace')->error($query->sql));
+    });
+
+    expect(bufferedMessages())->toBe(['inside']);
+});
 
 test('a transaction holds as many captures of a type as a buffer does, and drops the oldest', function (): void {
     bufferInTheDatabase();
