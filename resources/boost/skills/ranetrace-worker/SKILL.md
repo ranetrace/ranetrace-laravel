@@ -81,10 +81,10 @@ While website analytics captures and `website_analytics.bot_detection.exclude_da
 // config/ranetrace.php
 'batch' => [
     'queue_name' => env('RANETRACE_BATCH_QUEUE_NAME', null), // unset: the connection's default queue
-    // Defaults to your app's cache store (CACHE_STORE / CACHE_DRIVER, → file).
+    // Unset: your app's default cache store.
     // For production / multi-worker setups point this at a shared, lock-capable
     // store (redis, memcached, or database), never `array` (per-process).
-    'cache_driver' => env('RANETRACE_BATCH_CACHE_DRIVER', env('CACHE_STORE', env('CACHE_DRIVER', 'file'))),
+    'cache_driver' => env('RANETRACE_BATCH_CACHE_DRIVER'),
     'max_buffer_size' => env('RANETRACE_BATCH_MAX_BUFFER_SIZE', 5000),
     'lock_wait' => env('RANETRACE_BATCH_LOCK_WAIT', 1),
 ],
@@ -93,8 +93,8 @@ While website analytics captures and `website_analytics.bot_detection.exclude_da
 | Env var | Description | Default |
 |---|---|---|
 | `RANETRACE_BATCH_QUEUE_NAME` | Queue name for batch jobs | unset: the connection's default queue |
-| `RANETRACE_BATCH_CACHE_DRIVER` | Cache store for the buffer (use a shared, lock-capable store in production) | app cache store (`CACHE_STORE` → `file`) |
-| `RANETRACE_BATCH_MAX_BUFFER_SIZE` | Max items per feature buffer before oldest are dropped | `5000` |
+| `RANETRACE_BATCH_CACHE_DRIVER` | Cache store for the buffer (use a shared, lock-capable store in production) | unset: the app's default store |
+| `RANETRACE_BATCH_MAX_BUFFER_SIZE` | Max items per feature buffer before the oldest are dropped. A buffer also holds at most 6 MB | `5000` |
 | `RANETRACE_BATCH_LOCK_WAIT` | Seconds a capture waits for another process that is writing the same buffer. `0` tries once | `1` |
 
 ## Monitoring
@@ -133,7 +133,7 @@ In `--json` it is `reporting`: `answer` in words, `causes` and `unknown` as list
 - Check for pauses: `php artisan ranetrace:status`
 - Check the key when `ranetrace:work` fails with "RANETRACE_KEY is not set, so nothing is sent": without a key it dispatches nothing and lists what waits in the buffer. This happens when the key is removed, or missing from a cached config, after items were captured. Set `RANETRACE_KEY` and the next run sends them
 - Check for a stuck scheduler lock when data stopped after a deploy, a restart or a crash: a schedule line whose `withoutOverlapping()` has no expiry keeps its lock for 24 hours after a hard-killed run. Release it with `php artisan schedule:clear-cache`, then change the line to `withoutOverlapping(5)`. `ranetrace:status` warns about both: a lock with the 24 hour default, and a lock that is held while buffered items wait unsent
-- Nothing is lost by time alone: items wait in the buffer until they are sent, up to `RANETRACE_BATCH_MAX_BUFFER_SIZE` per feature, after which the oldest are dropped first. A cache store that evicts keys under memory pressure (Redis with an eviction `maxmemory-policy`, Memcached) can still drop a buffer, so use a lock-capable store with room to spare
+- Nothing is lost by time alone: items wait in the buffer until they are sent, up to `RANETRACE_BATCH_MAX_BUFFER_SIZE` items and 6 MB per feature, after which the oldest are dropped first. A cache store that evicts keys under memory pressure (Redis with an eviction `maxmemory-policy`, Memcached) can still drop a buffer, so use a lock-capable store with room to spare
 
 **Ranetrace says the application stopped reporting:**
 - No heartbeat arrived for 30 minutes. Run `php artisan ranetrace:status` on the server that runs the scheduler and read its last section, "Reporting": it names the cause and the fix, or says what it can't tell and why
@@ -156,6 +156,6 @@ In `--json` it is `reporting`: `answer` in words, `causes` and `unknown` as list
 - A log burst that large usually comes from code that logs in a loop. `RANETRACE_LOGGING_LEVEL` (default `notice`) sets the lowest level that is sent
 
 **Cache driver not available:**
-- The batch buffer uses the cache store set by `RANETRACE_BATCH_CACHE_DRIVER` (defaults to your app's cache store: `CACHE_STORE`/`CACHE_DRIVER`, i.e. `file` unless you've changed it)
-- Set to null or left blank (`RANETRACE_BATCH_CACHE_DRIVER=`), it means the store `cache.default` names; `ranetrace:status` shows that store's name followed by "(the app's default store)"
+- The batch buffer uses the cache store set by `RANETRACE_BATCH_CACHE_DRIVER` (unset: your app's default store)
+- Unset, set to null or left blank (`RANETRACE_BATCH_CACHE_DRIVER=`), it means the store `cache.default` names; `ranetrace:status` shows that store's name followed by "(the app's default store)"
 - For production / multi-worker setups, point it at a shared, lock-capable store (`redis`, `memcached`, or `database`) and make sure that store is configured in `config/cache.php`

@@ -144,7 +144,7 @@ use Ranetrace\Laravel\Dashboard\DashboardData;
 - PHP 8.4 or newer. PHP 8.6 is supported on Laravel 13 only, since Laravel 12 did not receive the PHP 8.6 fixes.
 - Laravel 12 or 13.
 - `ranetrace/ranetrace-php` 1.9 or newer, the shared core, which Composer installs with this package.
-- The scheduler and a queue worker. When more than one server or worker captures, a shared, lock-capable cache store (`redis`, `memcached` or `database`), since the buffers live in your cache store: `RANETRACE_BATCH_CACHE_DRIVER` picks it and defaults to `CACHE_STORE`. Never `array`.
+- The scheduler and a queue worker. When more than one server or worker captures, a shared, lock-capable cache store (`redis`, `memcached` or `database`), since the buffers live in your cache store: `RANETRACE_BATCH_CACHE_DRIVER` picks it and defaults to your app's default store. Never `array`.
 
 ## Documentation and help
 
