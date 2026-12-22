@@ -182,6 +182,19 @@ test('a buffer near capacity under a schedule line with a condition points at th
         ->not->toContain('ranetrace:work is scheduled every minute');
 });
 
+test('a schedule line of another environment does not hide the condition on the line of this one', function (Closure $arrange, string $advice): void {
+    $arrange();
+    $schedule = app(Schedule::class);
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->environments('production');
+    $schedule->command('ranetrace:work')->everyMinute()->withoutOverlapping(5)->when(false);
+
+    expect(statusOutput())->toContain($advice);
+})->with([
+    'the cause of a stalled drain' => [stallTheEventsDrain(...), '  ranetrace:work is scheduled, but a condition on its schedule line may hold it back.'],
+    'the recommendation for a stalled drain' => [stallTheEventsDrain(...), '• A condition on the schedule line of ranetrace:work may hold it back.'],
+    'a buffer near capacity' => [fillTheEventsBufferNearCapacity(...), '• ranetrace:work is scheduled, but a condition on its schedule line may hold it back.'],
+]);
+
 test('a killed run under the default lock gets both the stuck lock and the expiry warning', function (): void {
     stallTheEventsDrain();
 
