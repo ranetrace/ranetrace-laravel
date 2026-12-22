@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use Psr\Log\LoggerInterface;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Laravel\Support\BatchConfig;
 
 beforeEach(function (): void {
     Config::set('ranetrace.batch.max_buffer_size', 1000);
@@ -158,6 +159,29 @@ test('it enforces max buffer size', function (): void {
     // After retrieval, buffer should be empty
     expect($buffer->count('events'))->toBe(0);
 });
+
+test('the buffer keeps as many items as a size set in the environment, which arrives as a string', function (): void {
+    Config::set('ranetrace.batch.max_buffer_size', '2');
+    $buffer = new RanetraceBatchBuffer;
+
+    $buffer->addItems('events', [['event_name' => 'event1'], ['event_name' => 'event2'], ['event_name' => 'event3']]);
+
+    expect(array_column(array_column($buffer->getItems('events', 10), 'data'), 'event_name'))->toBe(['event2', 'event3']);
+});
+
+test('the maximum buffer size is a positive number, and 5000 for anything else', function (mixed $configured, int $size): void {
+    Config::set('ranetrace.batch.max_buffer_size', $configured);
+
+    expect(BatchConfig::maxBufferSize())->toBe($size);
+})->with([
+    'a number' => [250, 250],
+    'a numeric string' => ['10000', 10000],
+    'blank' => ['', 5000],
+    'null' => [null, 5000],
+    'zero' => ['0', 5000],
+    'a negative number' => [-1, 5000],
+    'text' => ['many', 5000],
+]);
 
 test('it returns available types that have items', function (): void {
     $buffer = new RanetraceBatchBuffer;

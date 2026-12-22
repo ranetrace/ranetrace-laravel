@@ -20,8 +20,8 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * The batch pipeline's cache store and the queues Ranetrace jobs go to, read
- * in one place.
+ * The batch pipeline's cache store, its buffer size and the queues Ranetrace
+ * jobs go to, read in one place.
  *
  * `ranetrace.batch.cache_driver` names the store the buffers, pauses, drain
  * timestamps, capture throttle and beacon marks all live in, so every reader
@@ -46,6 +46,8 @@ final class BatchConfig
         'ranetrace.javascript_errors' => HandleJavaScriptErrorJob::class,
         'ranetrace.website_analytics' => HandlePageVisitJob::class,
     ];
+
+    private const int DEFAULT_MAX_BUFFER_SIZE = 5000;
 
     /**
      * What the status output, the checks and the dashboard add after a store
@@ -88,6 +90,18 @@ final class BatchConfig
     public static function describeCacheStore(string $name, bool $isAppDefault): string
     {
         return $isAppDefault ? $name.' ('.self::APP_DEFAULT_STORE_NOTE.')' : $name;
+    }
+
+    /**
+     * The most items one buffer holds. A value from the environment arrives as
+     * a string, and one that is not a number above zero means the default. This
+     * must stay in step with `Ranetrace\Php\Buffer\FileBuffer`.
+     */
+    public static function maxBufferSize(): int
+    {
+        $configured = config('ranetrace.batch.max_buffer_size');
+
+        return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : self::DEFAULT_MAX_BUFFER_SIZE;
     }
 
     /**

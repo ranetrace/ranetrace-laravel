@@ -168,7 +168,7 @@ class RanetraceBatchBuffer
 
                 // A drain that brings the buffer below capacity ends the overflow
                 // cycle. Clear the flag so the next overflow is logged again.
-                if (count($buffer) < $this->getMaxBufferSize()) {
+                if (count($buffer) < BatchConfig::maxBufferSize()) {
                     $this->store()->forget($cacheKey.':overflow');
                 }
 
@@ -275,7 +275,7 @@ class RanetraceBatchBuffer
      */
     protected function putWithinMaxSize(string $type, string $cacheKey, array $buffer): void
     {
-        $maxSize = $this->getMaxBufferSize();
+        $maxSize = BatchConfig::maxBufferSize();
 
         if (count($buffer) > $maxSize) {
             $dropped = count($buffer) - $maxSize;
@@ -307,13 +307,5 @@ class RanetraceBatchBuffer
             'dropped' => $dropped,
             'max' => $maxSize,
         ]);
-    }
-
-    /**
-     * Get the maximum buffer size to prevent memory issues.
-     */
-    protected function getMaxBufferSize(): int
-    {
-        return config('ranetrace.batch.max_buffer_size', 5000);
     }
 }
