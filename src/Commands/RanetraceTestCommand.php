@@ -229,7 +229,7 @@ class RanetraceTestCommand extends Command
             $this->table(
                 ['Setting', 'Value'],
                 [
-                    ['Timeout', ($config['errors']['timeout'] ?? 10).' seconds'],
+                    ['Timeout', BatchConfig::timeoutSeconds('ranetrace.errors.timeout').' seconds'],
                     ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.errors')],
                     ['Capture user email', SwitchConfig::isOn('ranetrace.errors.capture_user_email') ? 'Yes' : 'No'],
                 ]

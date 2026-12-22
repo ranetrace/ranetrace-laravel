@@ -8,6 +8,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
+use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Laravel\Support\KeyAnswer;
@@ -36,12 +37,6 @@ class RanetraceApiClient
      * or unreachable host rather than tying up the worker for the full timeout.
      */
     protected const int CONNECT_TIMEOUT = 5;
-
-    /**
-     * Seconds a batch send may take in all when the feature's `timeout` does
-     * not say.
-     */
-    protected const int DEFAULT_TIMEOUT = 10;
 
     /**
      * Seconds the key check may take in all: someone is waiting for the
@@ -215,17 +210,9 @@ class RanetraceApiClient
         );
     }
 
-    /**
-     * Seconds a batch may take. A value that is not a number above zero means
-     * the default: cast to an int it would be 0, which Guzzle reads as no
-     * timeout at all. This must stay in step with `ranetrace/ranetrace-php`'s
-     * `Worker::timeout()`.
-     */
     protected function timeout(Endpoint $endpoint): int
     {
-        $configured = config(Endpoints::timeoutKey($endpoint));
-
-        return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : self::DEFAULT_TIMEOUT;
+        return BatchConfig::timeoutSeconds(Endpoints::timeoutKey($endpoint));
     }
 
     /**

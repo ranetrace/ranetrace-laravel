@@ -87,7 +87,7 @@ class RanetraceErrorTestCommand extends Command
             [
                 ['Queue enabled', SwitchConfig::isOn('ranetrace.errors.queue') ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.errors')],
-                ['Timeout', config('ranetrace.errors.timeout', 10).' seconds'],
+                ['Timeout', BatchConfig::timeoutSeconds('ranetrace.errors.timeout').' seconds'],
                 ['Capture user email', SwitchConfig::isOn('ranetrace.errors.capture_user_email') ? 'Yes' : 'No'],
             ]
         );

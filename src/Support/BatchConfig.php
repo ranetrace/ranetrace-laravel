@@ -20,8 +20,8 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * The batch pipeline's cache store, its buffer size and the queues Ranetrace
- * jobs go to, read in one place.
+ * The batch pipeline's cache store, its buffer size, its request timeouts and
+ * the queues Ranetrace jobs go to, read in one place.
  *
  * `ranetrace.batch.cache_driver` names the store the buffers, pauses, drain
  * timestamps, capture throttle and beacon marks all live in, so every reader
@@ -48,6 +48,8 @@ final class BatchConfig
     ];
 
     private const int DEFAULT_MAX_BUFFER_SIZE = 5000;
+
+    private const int DEFAULT_TIMEOUT_SECONDS = 10;
 
     /**
      * What the status output, the checks and the dashboard add after a store
@@ -99,9 +101,19 @@ final class BatchConfig
      */
     public static function maxBufferSize(): int
     {
-        $configured = config('ranetrace.batch.max_buffer_size');
+        return self::numberAboveZero('ranetrace.batch.max_buffer_size') ?? self::DEFAULT_MAX_BUFFER_SIZE;
+    }
 
-        return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : self::DEFAULT_MAX_BUFFER_SIZE;
+    /**
+     * Seconds a request with a batch may take, for a config key such as
+     * `ranetrace.errors.timeout`. A value that is not a number above zero means
+     * the default: cast to an int it would be 0, which Guzzle reads as no
+     * timeout at all. This must stay in step with `ranetrace/ranetrace-php`'s
+     * `Worker::timeout()`.
+     */
+    public static function timeoutSeconds(string $key): int
+    {
+        return self::numberAboveZero($key) ?? self::DEFAULT_TIMEOUT_SECONDS;
     }
 
     /**
@@ -262,6 +274,16 @@ final class BatchConfig
             self::jobConnectionName($job),
             self::featureQueueName($featureConfigPath),
         );
+    }
+
+    /**
+     * A config value as an int, or null when it is not a number above zero.
+     */
+    private static function numberAboveZero(string $key): ?int
+    {
+        $configured = config($key);
+
+        return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : null;
     }
 
     /**

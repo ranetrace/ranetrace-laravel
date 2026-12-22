@@ -66,7 +66,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Enabled', SwitchConfig::isOn('ranetrace.website_analytics.enabled') ? '✅ Yes' : '❌ No'],
                 ['Queue enabled', SwitchConfig::isOn('ranetrace.website_analytics.queue') ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.website_analytics')],
-                ['Timeout', config('ranetrace.website_analytics.timeout', 10).' seconds'],
+                ['Timeout', BatchConfig::timeoutSeconds('ranetrace.website_analytics.timeout').' seconds'],
                 ['Throttle', $throttleSeconds > 0 ? $throttleSeconds.' seconds' : 'Off, every view counts'],
                 ['User agent min length', AnalyticsConfig::minUserAgentLength()],
                 ['User agent max length', AnalyticsConfig::maxUserAgentLength()],

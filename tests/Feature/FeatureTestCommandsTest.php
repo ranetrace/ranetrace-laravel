@@ -271,6 +271,24 @@ test('a list of features gets the same summary, a switched-off one skipped', fun
         ->and(featureTestSummaryResult($output, 'Logging'))->toBe('○ Skipped: disabled');
 });
 
+test('a test command shows the seconds a request really gets when the timeout is no number above zero', function (string $command, string $feature, mixed $configured): void {
+    Queue::fake();
+    fakeAcceptingApi();
+    Config::set("ranetrace.{$feature}.timeout", $configured);
+
+    [, $output] = artisanRun($command);
+
+    expect($output)->toMatch('/\|\s*Timeout\s*\|\s*10 seconds\s*\|/');
+})->with([
+    'errors' => ['ranetrace:test-errors', 'errors'],
+    'analytics' => ['ranetrace:test-analytics', 'website_analytics'],
+    'the round trip' => ['ranetrace:test', 'errors'],
+])->with([
+    'blank' => [''],
+    'zero' => ['0'],
+    'text' => ['soon'],
+]);
+
 test('an unknown feature in a list fails the summary', function (): void {
     Queue::fake();
     [$exitCode, $output] = artisanRun('ranetrace:test', ['--feature' => 'errors,nonsense']);
