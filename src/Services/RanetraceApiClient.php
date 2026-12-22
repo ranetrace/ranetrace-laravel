@@ -38,6 +38,12 @@ class RanetraceApiClient
     protected const int CONNECT_TIMEOUT = 5;
 
     /**
+     * Seconds a batch send may take in all when the feature's `timeout` does
+     * not say.
+     */
+    protected const int DEFAULT_TIMEOUT = 10;
+
+    /**
      * Seconds the key check may take in all: someone is waiting for the
      * status command, which has more to print than this one answer.
      */
@@ -260,9 +266,22 @@ class RanetraceApiClient
         return $this->post(
             $endpoint->path,
             $endpoint->userAgent(Endpoints::SDK),
-            (int) config(Endpoints::timeoutKey($endpoint), 10),
+            $this->timeout($endpoint),
             [$endpoint->wrapper => $items],
         );
+    }
+
+    /**
+     * Seconds a batch may take. A value that is not a number above zero means
+     * the default: cast to an int it would be 0, which Guzzle reads as no
+     * timeout at all. This must stay in step with `ranetrace/ranetrace-php`'s
+     * `Worker::timeout()`.
+     */
+    protected function timeout(Endpoint $endpoint): int
+    {
+        $configured = config(Endpoints::timeoutKey($endpoint));
+
+        return is_numeric($configured) && (int) $configured > 0 ? (int) $configured : self::DEFAULT_TIMEOUT;
     }
 
     /**

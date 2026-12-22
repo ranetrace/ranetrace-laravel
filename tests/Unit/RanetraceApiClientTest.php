@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Php\Http\Heartbeat;
@@ -246,16 +247,28 @@ test('it falls back to the default base url when the configured value is empty',
     Http::assertSent(fn ($request): bool => $request->url() === 'https://api.ranetrace.com/v1/errors/store');
 });
 
-test('it uses timeout from config', function (): void {
-    Http::fake();
-    config(['ranetrace.errors.timeout' => 15]);
-    $client = new RanetraceApiClient('test-key');
+test('a batch is sent with the configured timeout, and with ten seconds when that is no number above zero', function (mixed $configured, int $seconds): void {
+    // Guzzle reads a timeout of 0 as no timeout at all.
+    config(['ranetrace.errors.timeout' => $configured]);
+    $timeout = null;
+    Http::fake(function (Request $request, array $options) use (&$timeout) {
+        $timeout = $options['timeout'];
 
-    $client->sendErrorBatch([['message' => 'Test']]);
+        return Http::response(['success' => true]);
+    });
 
-    // Note: Can't directly test timeout value, but it's being set from config
-    Http::assertSent(fn ($req) => str_contains($req->url(), 'errors'));
-});
+    (new RanetraceApiClient('test-key'))->sendErrorBatch([['message' => 'Test']]);
+
+    expect($timeout)->toBe($seconds);
+})->with([
+    'a number' => [15, 15],
+    'a numeric string' => ['15', 15],
+    'blank' => ['', 10],
+    'null' => [null, 10],
+    'zero' => ['0', 10],
+    'a negative number' => [-5, 10],
+    'text' => ['soon', 10],
+]);
 
 test('a heartbeat without a key is refused before anything is sent, in the shape of a refused batch', function (): void {
     Http::fake();
