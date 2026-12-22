@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Vite;
+use Psr\Log\LoggerInterface;
 use Ranetrace\Php\JavaScript\CaptureScript;
 
 beforeEach(function (): void {
@@ -563,4 +565,51 @@ test('a page served through the web group renders neither script while the maste
         ->not->toContain(captureScriptMarker())
         ->not->toContain(beaconMarker())
         ->not->toContain('<script');
+});
+
+/*
+ * A route cache built before a feature was switched on lists no route for its
+ * script, while the configuration already asks for it.
+ */
+
+/**
+ * Boot the application with both features off and then switch them on, so the
+ * configuration asks for two scripts whose routes are not registered.
+ */
+function switchScriptsOnWithoutTheirRoutes(): void
+{
+    test()->configOverrides = [
+        'ranetrace.javascript_errors.enabled' => false,
+        'ranetrace.website_analytics.enabled' => false,
+    ];
+    test()->reloadApplication();
+
+    config([
+        'ranetrace.javascript_errors.enabled' => true,
+        'ranetrace.website_analytics.enabled' => true,
+        'ranetrace.website_analytics.beacon.enabled' => true,
+    ]);
+}
+
+test('a page renders without the scripts whose routes the route cache does not know', function (): void {
+    switchScriptsOnWithoutTheirRoutes();
+
+    expect(mb_trim(renderWithViewToken('3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d')))->toBe('');
+});
+
+test('a script left out for its missing route is reported once an hour, with the command that brings it back', function (): void {
+    switchScriptsOnWithoutTheirRoutes();
+
+    $warnings = [];
+    $logger = Mockery::mock(LoggerInterface::class);
+    $logger->shouldReceive('warning')->andReturnUsing(function (string $message) use (&$warnings): void {
+        $warnings[] = $message;
+    });
+    Log::shouldReceive('channel')->with('ranetrace_internal')->andReturn($logger);
+
+    renderWithViewToken('3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
+    renderWithViewToken('3f1b0c7e-1f4a-4a2b-9a2f-0d7f1a4b8c9d');
+
+    expect($warnings)->toHaveCount(1)
+        ->and($warnings[0])->toContain('php artisan route:cache');
 });

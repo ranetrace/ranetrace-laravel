@@ -3,11 +3,14 @@
 
     - the JavaScript error capture script below, gated on the same answer the
       service provider mounts its relay route on (the master switch,
-      `javascript_errors.enabled` and an ingest key), because the script calls
-      `route()` for that relay and an unmounted route would throw on every page;
+      `javascript_errors.enabled` and an ingest key), and on the route being
+      registered, which a route cache older than those settings can leave out:
+      the script calls `route()` for that relay, and that would throw on every
+      page;
     - the analytics human-verification beacon, gated on
-      `website_analytics.beacon.enabled` and on this view having been handed a
-      token, in `analytics-beacon.blade.php`.
+      `website_analytics.beacon.enabled`, on this view having been handed a
+      token and on its own route being registered, in
+      `analytics-beacon.blade.php`.
 
     The beacon rides this directive instead of getting one of its own so that
     installing it stays a single line in a layout: a layout that already carries
@@ -31,7 +34,7 @@
     resolved once, here, and handed to both scripts.
 --}}
 @php($ranetraceNonce = \Illuminate\Support\Facades\Vite::cspNonce())
-@if(\Ranetrace\Laravel\Http\Controllers\JavaScriptErrorController::isMounted())
+@if(\Ranetrace\Laravel\Http\Controllers\JavaScriptErrorController::isMounted() && \Ranetrace\Laravel\Support\ScriptRoute::isRegistered('ranetrace.javascript-errors.store'))
 <script @if($ranetraceNonce) nonce="{{ $ranetraceNonce }}" @endif>
 {!! \Ranetrace\Php\JavaScript\CaptureScript::withConfig([
     'endpoint' => route('ranetrace.javascript-errors.store'),

@@ -40,17 +40,15 @@ use Throwable;
 class JavaScriptErrorController extends Controller
 {
     /**
-     * Whether this relay is mounted, and so whether the capture script may be
-     * rendered at all: the capture rule every feature uses, so without an
-     * ingest key there is no route and no script, as with the flag off.
+     * Whether the configuration asks for this relay, and so for the capture
+     * script: the capture rule every feature uses, so without an ingest key
+     * there is no route and no script, as with the flag off.
      *
      * The service provider mounts the route on this answer and the
-     * `error-tracker` view renders the script on it, and that script calls
-     * `route()` for this endpoint. Both read this one method so the two
-     * conditions cannot drift apart again: when the view gated on the feature
-     * flag alone, turning the master switch off left the route unmounted while
-     * the view still asked for it, and every page carrying the directive died
-     * on a RouteNotFoundException.
+     * `error-tracker` view renders the script on it, so the two conditions
+     * cannot drift apart. It does not say the route is registered: a route
+     * cache built under other settings decides that, which is why the view
+     * asks `ScriptRoute` as well.
      */
     public static function isMounted(): bool
     {

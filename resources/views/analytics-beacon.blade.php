@@ -19,7 +19,7 @@
     // close of the block below it.
     $ranetraceViewToken = request()->attributes->get('ranetrace_view_token');
 @endphp
-@if(config('ranetrace.website_analytics.beacon.enabled') && $ranetraceViewToken)
+@if(config('ranetrace.website_analytics.beacon.enabled') && $ranetraceViewToken && \Ranetrace\Laravel\Support\ScriptRoute::isRegistered('ranetrace.analytics.verify'))
 @php
     $ranetraceBeaconConfig = [
         'endpoint' => route('ranetrace.analytics.verify'),
