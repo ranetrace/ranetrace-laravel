@@ -10,6 +10,7 @@ use Illuminate\Database\DatabaseTransactionRecord;
 use Ranetrace\Laravel\Jobs\BaseRanetraceJob;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\ItemSize;
 use WeakMap;
 
 /**
@@ -20,12 +21,18 @@ use WeakMap;
  * They are in memory, so there is a limit: that of the buffer they go to, in
  * items and in bytes, for each type apart. More than a buffer holds would only
  * push itself out of it, and errors do not make way for log lines there either.
- * A job is held serialized, so that the memory it takes is what is counted.
+ * A job is held serialized, and counts for its {@see ItemSize}.
  *
- * @phpstan-type HeldJob array{job: string, transaction: ?DatabaseTransactionRecord, isQueued: bool}
+ * @phpstan-type HeldJob array{job: string, size: int, transaction: ?DatabaseTransactionRecord, isQueued: bool}
  */
 final class HeldCaptures
 {
+    /**
+     * The most memory the jobs of one group take. They are in memory together
+     * with the whole buffer, which is read to add them.
+     */
+    private const int MAX_GROUP_MEMORY_BYTES = 8_000_000;
+
     /**
      * By job class, oldest first. `transaction` is the innermost one the job
      * was captured in, whose rollback undoes a queued job and a waiting one
@@ -75,11 +82,11 @@ final class HeldCaptures
      */
     public function hold(BaseRanetraceJob $job, ?DatabaseTransactionRecord $undoneWith = null): void
     {
-        $this->add($job::class, ['job' => serialize($job), 'transaction' => $undoneWith, 'isQueued' => false]);
+        $this->add($job::class, [...self::serialized($job), 'transaction' => $undoneWith, 'isQueued' => false]);
 
         while ($this->isOverLimit($job::class)) {
             $oldest = array_shift($this->jobs[$job::class]);
-            $this->bytes[$job::class] -= mb_strlen($oldest['job'] ?? '', '8bit');
+            $this->bytes[$job::class] -= $oldest['size'] ?? 0;
             $this->logLimitOnce($job, 'Too many captures in one transaction, oldest dropped');
         }
     }
@@ -90,34 +97,41 @@ final class HeldCaptures
      */
     public function keepCopy(BaseRanetraceJob $job, DatabaseTransactionRecord $transaction): void
     {
-        $serialized = serialize($job);
+        $serialized = self::serialized($job);
 
-        if ($this->isOverLimit($job::class, 1, mb_strlen($serialized, '8bit'))) {
+        if ($this->isOverLimit($job::class, 1, $serialized['size'])) {
             $this->logLimitOnce($job, 'Too many captures in one transaction, later ones are lost if it rolls back');
 
             return;
         }
 
-        $this->add($job::class, ['job' => $serialized, 'transaction' => $transaction, 'isQueued' => true]);
+        $this->add($job::class, [...$serialized, 'transaction' => $transaction, 'isQueued' => true]);
     }
 
     /**
-     * Take out the jobs that wait, in groups of one class and at most
-     * $groupSize jobs, each class oldest first.
+     * Take out the jobs that wait, in groups of one class, of at most
+     * $groupSize jobs and MAX_GROUP_MEMORY_BYTES, but at least one. Each class
+     * comes oldest first.
      *
      * @return iterable<non-empty-list<BaseRanetraceJob>>
      */
     public function takeWaiting(int $groupSize): iterable
     {
         $group = [];
+        $groupMemory = 0;
 
         foreach ($this->take(fn (array $held): bool => ! $held['isQueued']) as $job) {
-            if ($group !== [] && (count($group) >= $groupSize || $job::class !== $group[0]::class)) {
+            $memory = ItemSize::memory((array) $job);
+            $isFull = count($group) >= $groupSize || $groupMemory + $memory > self::MAX_GROUP_MEMORY_BYTES;
+
+            if ($group !== [] && ($isFull || $job::class !== $group[0]::class)) {
                 yield $group;
                 $group = [];
+                $groupMemory = 0;
             }
 
             $group[] = $job;
+            $groupMemory += $memory;
         }
 
         if ($group !== []) {
@@ -163,6 +177,16 @@ final class HeldCaptures
     }
 
     /**
+     * @return array{job: string, size: int}
+     */
+    private static function serialized(BaseRanetraceJob $job): array
+    {
+        $serialized = serialize($job);
+
+        return ['job' => $serialized, 'size' => ItemSize::of((array) $job, mb_strlen($serialized, '8bit'))];
+    }
+
+    /**
      * @param  HeldJob  $held
      */
     private static function isUndoneWith(DatabaseTransactionRecord $transaction, array $held): bool
@@ -204,7 +228,7 @@ final class HeldCaptures
             foreach ($jobs as $index => $held) {
                 if ($isRemoved($held)) {
                     $removed[] = $held['job'];
-                    $this->bytes[$class] -= mb_strlen($held['job'], '8bit');
+                    $this->bytes[$class] -= $held['size'];
                     unset($jobs[$index]);
                 }
             }
@@ -222,7 +246,7 @@ final class HeldCaptures
     private function add(string $class, array $held): void
     {
         $this->jobs[$class][] = $held;
-        $this->bytes[$class] = ($this->bytes[$class] ?? 0) + mb_strlen($held['job'], '8bit');
+        $this->bytes[$class] = ($this->bytes[$class] ?? 0) + $held['size'];
     }
 
     /**

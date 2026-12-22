@@ -23,6 +23,7 @@ use Illuminate\Support\Str;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Facades\Ranetrace;
 use Ranetrace\Laravel\Http\Controllers\JavaScriptErrorController;
+use Ranetrace\Laravel\Jobs\HandleJavaScriptErrorJob;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
@@ -748,6 +749,31 @@ test('a transaction holds as many bytes of a type as a buffer does', function ()
         ->and(count($arrived))->toBeGreaterThan(50)
         ->and($arrived)->toBe(range($lines - count($arrived) + 1, $lines))
         ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(1);
+});
+
+test('what waited for a transaction is written within the memory of a 128 MB process, whatever was posted', function (): void {
+    bufferInTheDatabase();
+    // In debug mode Laravel's own error page listens, and keeps the last hundred queries.
+    Event::forget(QueryExecuted::class);
+    $captures = app(CaptureDispatcher::class);
+    $capture = function () use ($captures): void {
+        foreach (range(1, 100) as $number) {
+            $captures->dispatch(new HandleJavaScriptErrorJob(['context' => array_fill(0, 9_900, [1])]), isQueued: false);
+        }
+    };
+    DB::transaction($capture);
+    DB::beginTransaction();
+    $capture();
+    gc_collect_cycles();
+    $before = memory_get_usage();
+    memory_reset_peak_usage();
+    DB::commit();
+
+    // The buffer takes 48 MB of it. A group as large as that would not fit beside it.
+    expect(memory_get_peak_usage() - $before)->toBeLessThan(75_000_000)
+        ->and((new RanetraceBatchBuffer)->count('javascript_errors'))->toBeGreaterThan(5)
+        ->and(internalLogText())->toContain('in one transaction, oldest dropped')
+        ->not->toContain('Failed to buffer');
 });
 
 test('each transaction has a limit of its own', function (): void {

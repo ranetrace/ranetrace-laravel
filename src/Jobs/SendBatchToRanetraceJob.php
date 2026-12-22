@@ -51,7 +51,8 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * 5MB; we trim to ~4.5MB and return the rest to the buffer, leaving
      * headroom for the JSON envelope so an oversize 413 (whole-batch discard +
      * 15-min pause) is impossible. Single items are bounded separately, by the
-     * shared core's `ItemByteBudget`.
+     * shared core's `ItemByteBudget`. What a batch takes in memory is bounded by
+     * {@see RanetraceBatchBuffer::MAX_BUFFER_BYTES}, as it comes from one buffer.
      */
     protected const int MAX_BATCH_BYTES = 4_500_000;
 
@@ -70,7 +71,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      */
     public int $uniqueFor = 1500;
 
-    /** @var array<int, array{id: string, data: array, timestamp: int, bytes?: int}> */
+    /** @var array<int, array{id: string, data: array, timestamp: int, size?: int}> */
     protected array $items = [];
 
     public function __construct(public string $type)
@@ -235,7 +236,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
         }
 
         if ($outcome->counters?->hasUnprocessed() === true) {
-            $buffer->returnItems($this->type, $outcome->unprocessedItems($this->items));
+            $buffer->returnItems($this->type, $outcome->unprocessedItems($this->letGoOfItems()));
         }
 
         $seconds = $outcome->pauseSeconds ?? ResponsePolicy::PAUSE_SECONDS;
@@ -395,7 +396,18 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      */
     protected function returnBatchToBuffer(RanetraceBatchBuffer $buffer): void
     {
-        $buffer->returnItems($this->type, $this->items);
+        $buffer->returnItems($this->type, $this->letGoOfItems());
+    }
+
+    /**
+     * The batch, which this job then no longer holds, so that its memory is
+     * free while the buffer is read to put it back.
+     *
+     * @return array<int, array{id: string, data: array, timestamp: int, size?: int}>
+     */
+    protected function letGoOfItems(): array
+    {
+        return array_splice($this->items, 0);
     }
 
     /**
@@ -425,7 +437,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * such an item impossible; this also frees a buffer that holds one from an
      * older version.
      *
-     * @return array<int, array{id: string, data: array, timestamp: int, bytes?: int}>
+     * @return array<int, array{id: string, data: array, timestamp: int, size?: int}>
      */
     protected function trimToByteBudget(): array
     {

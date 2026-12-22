@@ -271,7 +271,7 @@ class RanetraceApiClient
      */
     private function post(string $path, string $userAgent, int $timeout, array $body): array
     {
-        return $this->request('POST', $path, $userAgent, $timeout, ['Content-Type' => 'application/json'], ['json' => $body]);
+        return $this->request('POST', $path, $userAgent, $timeout, ['Content-Type' => 'application/json'], $body);
     }
 
     /**
@@ -279,13 +279,13 @@ class RanetraceApiClient
      * gets no answer comes back as status 0 rather than throwing.
      *
      * @param  array<string, string>  $headers
-     * @param  array<string, mixed>  $options  Guzzle's request options, such as the `json` body.
+     * @param  array<string, mixed>|null  $body
      * @return ApiResult
      */
-    private function request(string $method, string $path, string $userAgent, int $timeout, array $headers = [], array $options = []): array
+    private function request(string $method, string $path, string $userAgent, int $timeout, array $headers = [], ?array $body = null): array
     {
         try {
-            return $this->formatResponse($this->send($method, $path, $userAgent, $timeout, $headers, $options));
+            return $this->formatResponse($this->send($method, $path, $userAgent, $timeout, $headers, $body));
         } catch (Throwable $e) {
             return $this->formatErrorResponse($this->unreachableCause($e->getMessage()));
         }
@@ -295,12 +295,15 @@ class RanetraceApiClient
      * Send one request with the contract's headers apart from the content
      * type, plus `$headers`.
      *
+     * The body is encoded here. Handed over as an array, Laravel would copy all
+     * of it twice, which for a batch can be more memory than a process has.
+     *
      * @param  array<string, string>  $headers
-     * @param  array<string, mixed>  $options  Guzzle's request options, such as the `json` body.
+     * @param  array<string, mixed>|null  $body
      *
      * @throws Throwable When no answer came.
      */
-    private function send(string $method, string $path, string $userAgent, int $timeout, array $headers = [], array $options = []): Response
+    private function send(string $method, string $path, string $userAgent, int $timeout, array $headers = [], ?array $body = null): Response
     {
         return Http::withToken($this->apiKey)
             ->withHeaders([
@@ -311,7 +314,7 @@ class RanetraceApiClient
             ])
             ->connectTimeout(self::CONNECT_TIMEOUT)
             ->timeout($timeout)
-            ->send($method, $this->apiUrl.$path, $options);
+            ->send($method, $this->apiUrl.$path, $body === null ? [] : ['body' => json_encode($body, JSON_THROW_ON_ERROR)]);
     }
 
     /**
