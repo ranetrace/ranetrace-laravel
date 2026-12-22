@@ -45,8 +45,8 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * Soft byte budget for one batch request. The API hard-limits requests to
      * 5MB; we trim to ~4.5MB and return the rest to the buffer, leaving
      * headroom for the JSON envelope so an oversize 413 (whole-batch discard +
-     * 15-min pause) is impossible. Single items are separately bounded by the per-field caps in
-     * Ranetrace / RanetraceLogHandler.
+     * 15-min pause) is impossible. Single items are bounded separately, by the
+     * shared core's `ItemByteBudget`.
      */
     protected const int MAX_BATCH_BYTES = 4_500_000;
 
@@ -419,7 +419,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * Trim items off the tail of $this->items so the serialized batch stays
      * within MAX_BATCH_BYTES, returning the removed items for the buffer.
      * Always keeps at least one item: a single over-budget item can't be split
-     * (per-field caps bound single items).
+     * (the shared core's `ItemByteBudget` bounds single items).
      *
      * An item whose data cannot be JSON-encoded is dropped instead, with an
      * internal log line, and does not count as the item kept. It is over every
