@@ -156,6 +156,5 @@ In `--json` it is `reporting`: `answer` in words, `causes` and `unknown` as list
 - A log burst that large usually comes from code that logs in a loop. `RANETRACE_LOGGING_LEVEL` (default `notice`) sets the lowest level that is sent
 
 **Cache driver not available:**
-- The batch buffer uses the cache store set by `RANETRACE_BATCH_CACHE_DRIVER` (unset: your app's default store)
-- Unset, set to null or left blank (`RANETRACE_BATCH_CACHE_DRIVER=`), it means the store `cache.default` names; `ranetrace:status` shows that store's name followed by "(the app's default store)"
+- The batch buffer uses the cache store set by `RANETRACE_BATCH_CACHE_DRIVER`. Unset, set to null or left blank (`RANETRACE_BATCH_CACHE_DRIVER=`), it means the store `cache.default` names; `ranetrace:status` shows that store's name followed by "(the app's default store)"
 - For production / multi-worker setups, point it at a shared, lock-capable store (`redis`, `memcached`, or `database`) and make sure that store is configured in `config/cache.php`

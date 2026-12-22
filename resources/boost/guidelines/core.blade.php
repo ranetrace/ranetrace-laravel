@@ -87,5 +87,5 @@ php artisan ranetrace:status
 
 - A feature runs only while the master switch `RANETRACE_ENABLED` and its own flag are both on. Errors and events are on by default; logging, analytics and JavaScript errors stay off until their flag is set to `true`.
 - Error tracking requires the `Ranetrace::handles($exceptions)` wiring in `bootstrap/app.php` (see *Error tracking* above). Without it, unhandled exceptions are not captured.
-- Batch buffering uses your app's cache store by default (`RANETRACE_BATCH_CACHE_DRIVER`, unset or left blank, it means the store `cache.default` names). For production / multi-worker setups, point it at a shared, lock-capable store (`redis`, `memcached`, or `database`), never `array` (per-process).
+- Batch buffering uses your app's cache store by default (`RANETRACE_BATCH_CACHE_DRIVER`; unset or left blank, it means the store `cache.default` names). For production / multi-worker setups, point it at a shared, lock-capable store (`redis`, `memcached`, or `database`), never `array` (per-process).
 - The logging channel name `ranetrace_internal` is reserved for internal diagnostics: do not use it in your application. Self-logging is handled internally (the package writes its own diagnostics to that separate channel), so you do NOT need to add anything to `excluded_channels` to prevent loops.
