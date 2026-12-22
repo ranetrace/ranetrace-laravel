@@ -10,10 +10,38 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 - `ranetrace:status` ends with a new section, "Reporting", that says which of the three things an application needs keeps it from reporting: the scheduler, the queue worker or the key. It says so on evidence, or says what it can't tell yet and why. For the scheduler and the queue worker, `ranetrace:work`, the scheduler's start of it and the heartbeat job now record when they ran, in the batch cache store. For the key, the command makes one request to the API that stores nothing and takes at most 5 seconds; a refused key, an API that can't be reached and a throttled request are three different results. `--json` carries the same under `reporting`. `healthy` and the exit code are as they were. Right after the update the scheduler and the queue worker read as unknown until they have run once
 
 ### Changed
+- **Campaign parameters are scrubbed for secrets.** The five `utm_` values of a page visit were sent as they stood in the URL, while the path and the referrer were scrubbed. They now get the same treatment
+- **The visitor's IP address is no longer part of a cache key.** The request counter behind the bot score had the address itself in its key, and the visit throttle an unsalted hash of it. Both now use the package's salted hash. Nothing to do on upgrade
+- **A blank entry in `website_analytics.excluded_paths` or `extra_bot_user_agents` is ignored.** An empty string in the first excluded the home page, and one in the second dropped every visit. An environment variable split into a list gives one when it is left blank. On upgrade, an application that used `''` to leave its home page out needs a `request_filter` for that
+- **`ranetrace:test-analytics` shows the limits in force**: the throttle, the user agent lengths, the minimum human score and the browser version from which client hints are required. It also lists the visitor's country and the beacon's answer among what a visit carries
 - **Five Boost skills say in their description when to use them.** An agent chooses a skill by its description alone. The analytics, error tracking, event tracking, JavaScript errors and logging skills kept that text in the body, which is read only after the choice. An application picks the new text up on its next `boost:update`
+
+### Fixed
+- **A number set in `.env` no longer stops the package.** An environment variable arrives as text, and a few settings were used without turning it into a number:
+  - `RANETRACE_BATCH_MAX_BUFFER_SIZE`, with any value, made every buffer write fail, so nothing was captured. Blank, zero or not a number now means 5000
+  - `RANETRACE_WEBSITE_ANALYTICS_THROTTLE_SECONDS`, with any value, stopped every page visit. Blank or not a number means 30, and zero or less counts every view
+  - A blank `RANETRACE_WEBSITE_ANALYTICS_UA_MAX_LENGTH` dropped every visit. A blank length limit means its default
+  - A blank `RANETRACE_WEBSITE_ANALYTICS_MIN_HUMAN_SCORE` switched the bot score off, a blank `RANETRACE_WEBSITE_ANALYTICS_MODERN_BROWSER_MIN_VERSION` asked every Chrome version for client hints, and a blank `RANETRACE_WEBSITE_ANALYTICS_BEACON_WAIT_SECONDS` gave the beacon no time to answer. Each means its default
+  - A blank or zero send timeout meant no timeout at all. It now means 10 seconds
+  - A blank `RANETRACE_LOGGING_LEVEL` broke the `ranetrace` channel: no log reached Ranetrace and Laravel copied the whole stack to `laravel.log`. It means `notice`. A blank `RANETRACE_INTERNAL_LOGGING_LEVEL` or `RANETRACE_INTERNAL_LOGGING_DAYS` left the internal log empty in the same way, and means `debug` and 14 days
+- **Batches go out on every run when the scheduler and the queue worker are on different machines.** The lock that keeps one batch job per type at a time lived in the application's default cache store. With a store per machine, such as `file`, the worker could not free the lock the scheduler had taken, and each type was sent once in 25 minutes. The lock now lives in the batch cache store
+- **A stale route cache no longer turns every page into a 500.** With JavaScript errors or the analytics beacon switched on after `php artisan route:cache` ran, the directive asked for a route that was not there. The script is now left out, a visit is sent without waiting for a beacon that cannot answer, and the internal log says once an hour to run `php artisan route:cache` again
+- **A log call can no longer throw because of what its context holds.** The `ranetrace` channel formatted every record before it looked at it, which runs the `jsonSerialize()` of the objects in the context, also while logging was off. An object that threw there broke the application's own `Log::` call. The channel no longer formats, and does nothing while logging is off
+- **A buffer the cache store refuses to write is no longer taken for written.** Memcached refuses a value over its item limit, for one. The capture job now tries again, a batch that could not be taken out of the buffer is not sent, and a loss is written to the internal log
+- **A verified visitor stays verified when the page visit job is tried again.** The first attempt used up the beacon's mark
+- **On a queue connection that runs jobs at once, a failed send pauses its type for 15 minutes and says so.** On `sync`, `deferred` and `background` the type stopped for 25 minutes with no pause to see
+- **A batch job that was already queued when sending is paused sends nothing** until the pause ends
+- **The dashboard opens with a large internal log.** It read the whole file into memory. It now reads the last 256 KB, so older entries are not shown
+- **An exception thrown inside `ranetrace/ranetrace-php` is not reported as the application's own**, as one from this package already was not
+- **Visits from Cubot phones are counted.** The name contains `bot`
+- **Background requests of a page no longer cost the next page view its visit.** A request that is refused for its headers no longer counts towards the request frequency of its address
+- **A `request_filter` that cannot be used is reported in the internal log, at most once an hour.** A class that does not exist was passed over in silence, and one that is not a `RequestFilter` wrote a line on every page view
+- **An event name that ends in a newline is refused**, as any other invalid name is
+- `ranetrace:work`, `ranetrace:status` and the dashboard read each buffer once instead of twice
 
 ### Removed
 - **Breaking: an event name can no longer skip the name check.** `RanetraceEvents::customUnsafe()` and the `validate` argument of `Ranetrace::trackEvent()` are gone. The API holds an event name to the same rule as the package (3 to 50 characters, lowercase letters, digits and underscores, starting with a letter) and refuses every other name, so an event tracked through either was captured, sent and never stored. On upgrade, search your code for `customUnsafe` and `validate: false`: a call that still uses one throws an `Error`. Use `RanetraceEvents::custom()` or `Ranetrace::trackEvent()` with a name that follows the rule, and put a name from another system in a property: `Ranetrace::trackEvent('legacy_signup', ['original_name' => 'Legacy.Signup'])`. A `false` passed as the fourth argument by position is ignored, so the name is checked and an invalid one throws `InvalidArgumentException`
+- `RanetraceBatchBuffer::oldestTimestamp()` is gone. `summary()` gives the count and the oldest timestamp from one read
 
 ## [1.12.0] - 2026-12-18
 
