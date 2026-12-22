@@ -29,6 +29,7 @@ use Ranetrace\Laravel\Logging\LoggingConfig;
 use Ranetrace\Laravel\Logging\RanetraceLogDriver;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Support\RouteRateLimit;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Support\WorkerSchedule;
 
 class RanetraceServiceProvider extends ServiceProvider
@@ -114,7 +115,7 @@ class RanetraceServiceProvider extends ServiceProvider
      */
     protected function registerDashboard(): void
     {
-        if (! config('ranetrace.dashboard.enabled', true)) {
+        if (! SwitchConfig::isOn('ranetrace.dashboard.enabled')) {
             return;
         }
 

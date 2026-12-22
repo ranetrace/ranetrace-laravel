@@ -486,8 +486,7 @@ test('the configuration table reads a flag the host config leaves out as capture
         ->toMatch('/\|\s*Error reporting\s*\|\s*✅ Enabled\s*\|\s*✅ Queued\s*\|/u')
         ->toMatch('/\|\s*Event tracking\s*\|\s*✅ Enabled\s*\|\s*✅ Queued\s*\|/u')
         ->toMatch('/\|\s*Centralized logging\s*\|\s*✅ Enabled\s*\|\s*✅ Queued\s*\|/u')
-        ->not->toContain("'enabled' should be boolean")
-        ->not->toContain("'queue' should be boolean");
+        ->not->toContain('which is not true or false');
 });
 
 test('the configuration table does not call every feature disabled while one is on by its shipped default', function (): void {
@@ -504,7 +503,7 @@ test('the configuration table does not call every feature disabled while one is 
     expect($output)->not->toContain('All features are currently disabled');
 });
 
-test('the configuration table reads a flag the host config sets as it is set, warning on one that is not boolean', function (): void {
+test('the configuration table reads a switch as capture does, warning on one that is not true or false', function (): void {
     fakeAcceptingApi();
     Config::set('ranetrace.errors.enabled', 'yes');
     Config::set('ranetrace.errors.queue', false);
@@ -513,7 +512,7 @@ test('the configuration table reads a flag the host config sets as it is set, wa
     [, $output] = artisanRun('ranetrace:test');
 
     expect($output)
-        ->toMatch('/\|\s*Error reporting\s*\|\s*✅ Enabled\s*\|\s*⚡ Sync\s*\|/u')
+        ->toMatch('/\|\s*Error reporting\s*\|\s*❌ Disabled\s*\|\s*⚡ Sync\s*\|/u')
         ->toMatch('/\|\s*Event tracking\s*\|\s*❌ Disabled\s*\|/u')
-        ->toContain("⚠️  Error reporting: 'enabled' should be boolean, got string");
+        ->toContain("⚠️  RANETRACE_ERRORS_ENABLED is 'yes', which is not true or false, so it counts as false");
 });

@@ -26,6 +26,7 @@ use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Php\Http\ResponsePolicy;
 use Throwable;
 
@@ -243,7 +244,7 @@ class DashboardData
         // Get failed jobs count (last 24 hours)
         $failedJobsCount = $this->getFailedJobsCount();
 
-        $isEnabled = (bool) config('ranetrace.enabled', true);
+        $isEnabled = SwitchConfig::isOn('ranetrace.enabled');
         $isApiKeyConfigured = CoreConfig::hasIngestKey();
 
         // Overall health: an enabled installation has an ingest key (without one
@@ -289,6 +290,9 @@ class DashboardData
             'failed_jobs_last_24h' => $failedJobsCount,
             'config' => [
                 'enabled' => $isEnabled,
+                // Also the only word on a switch that turned the internal log
+                // off, which can no longer say so itself.
+                'switch_warnings' => array_values(SwitchConfig::warnings()),
                 // Only whether the ingest key is set is reported, never the
                 // value. The MCP tools use an OAuth connection, a different
                 // credential entirely, held by the MCP client, not by this application.

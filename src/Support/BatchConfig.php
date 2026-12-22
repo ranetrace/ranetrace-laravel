@@ -205,7 +205,7 @@ final class BatchConfig
      */
     public static function featureWaitsForWorker(string $featureConfigPath): bool
     {
-        return config($featureConfigPath.'.queue', true)
+        return self::isFeatureQueued($featureConfigPath)
             && ! self::featureQueueConnection($featureConfigPath) instanceof SyncQueue;
     }
 
@@ -219,7 +219,7 @@ final class BatchConfig
      */
     public static function featureBuffersBeforeReturning(string $featureConfigPath): bool
     {
-        if (! config($featureConfigPath.'.queue', true)) {
+        if (! self::isFeatureQueued($featureConfigPath)) {
             return true;
         }
 
@@ -262,6 +262,17 @@ final class BatchConfig
             self::jobConnectionName($job),
             self::featureQueueName($featureConfigPath),
         );
+    }
+
+    /**
+     * Whether a feature hands its items to the queue. `ranetrace.batch` has no
+     * switch for it: its jobs are always queued.
+     */
+    private static function isFeatureQueued(string $featureConfigPath): bool
+    {
+        $switch = $featureConfigPath.'.queue';
+
+        return ! array_key_exists($switch, SwitchConfig::SWITCHES) || SwitchConfig::isOn($switch);
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Jobs;
 
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Support\VisitVerificationMark;
 
 class HandlePageVisitJob extends BaseRanetraceJob
@@ -128,7 +129,7 @@ class HandlePageVisitJob extends BaseRanetraceJob
         // Development mode that preserves the unhashed user agent.
         // Using this setting in production is pointless and unsafe;
         // Ranetrace will ignore non-hashed user agents.
-        if (config('ranetrace.website_analytics.debug.preserve_user_agent', false)) {
+        if (SwitchConfig::isOn('ranetrace.website_analytics.debug.preserve_user_agent')) {
             $keys[] = 'user_agent';
         }
 

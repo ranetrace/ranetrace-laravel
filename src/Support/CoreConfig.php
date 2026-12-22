@@ -13,7 +13,8 @@ use Ranetrace\Php\Support\UserResolver;
  *
  * `ranetrace/ranetrace-php`'s `Config` is the seam the shared payload builders
  * ask about the host: the key set deliberately mirrors `config/ranetrace.php`,
- * so the published config array goes straight in. What is added here is what a
+ * so the published config array goes in, with each on/off setting as
+ * {@see SwitchConfig} reads it. What is added here is what a
  * framework-agnostic SDK has to be told and Laravel can simply answer: the
  * environment, the project root, the framework identity, and how to resolve the
  * current user.
@@ -35,7 +36,7 @@ final class CoreConfig
         $values = config('ranetrace');
 
         return new Config([
-            ...(is_array($values) ? $values : []),
+            ...SwitchConfig::normalize(is_array($values) ? $values : []),
             'key' => self::ingestKey(),
             'environment' => config('app.env'),
             'project_root' => base_path(),
@@ -110,7 +111,7 @@ final class CoreConfig
         return [
             'id' => $user->getAuthIdentifier(),
             // @phpstan-ignore function.alreadyNarrowedType
-            'email' => config('ranetrace.errors.capture_user_email', false) && method_exists($user, 'getAttribute')
+            'email' => SwitchConfig::isOn('ranetrace.errors.capture_user_email') && method_exists($user, 'getAttribute')
                 ? $user->getAttribute('email')
                 : null,
         ];

@@ -11,6 +11,7 @@ use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\ReportingDiagnosis;
 use Ranetrace\Laravel\Support\ReportingState;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Support\WorkerSchedule;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
@@ -78,6 +79,9 @@ class RanetraceStatusCommand extends Command
         $this->line('Enabled: '.($status['config']['enabled'] ? '<fg=green>Yes</>' : '<fg=red>No</>'));
         if (! $status['config']['enabled']) {
             $this->line(str_repeat(' ', 2).'→ Nothing is captured or sent. Set RANETRACE_ENABLED=true to turn it on');
+        }
+        foreach ($status['config']['switch_warnings'] as $warning) {
+            $this->line('<fg=yellow>!</> '.OutputFormatter::escape($warning));
         }
         $this->line('Ingest API key: '.($status['config']['api_key_configured'] ? '<fg=green>Configured</>' : '<fg=red>Not configured</>'));
         $this->line('Cache driver: '.BatchConfig::describeCacheStore($status['config']['cache_driver'], $status['config']['cache_driver_is_app_default']));
@@ -580,7 +584,7 @@ class RanetraceStatusCommand extends Command
      */
     protected function displayDashboardHint(): void
     {
-        if (! config('ranetrace.dashboard.enabled', true)) {
+        if (! SwitchConfig::isOn('ranetrace.dashboard.enabled')) {
             return;
         }
 

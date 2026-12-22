@@ -10,6 +10,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Validator;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Support\VisitVerificationMark;
 use Throwable;
 
@@ -66,7 +67,7 @@ class AnalyticsBeaconController extends Controller
         // The route is mounted whenever analytics is on, so that a beacon from
         // a page cached before the flag was turned off gets a clean 403 rather
         // than a 404 that reads as a broken install.
-        if (! config('ranetrace.website_analytics.beacon.enabled', false)) {
+        if (! SwitchConfig::isOn('ranetrace.website_analytics.beacon.enabled')) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verification beacon is not enabled',

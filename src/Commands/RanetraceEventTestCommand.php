@@ -11,6 +11,7 @@ use Ranetrace\Laravel\Facades\Ranetrace;
 use Ranetrace\Laravel\Facades\RanetraceEvents;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
+use Ranetrace\Laravel\Support\SwitchConfig;
 
 class RanetraceEventTestCommand extends Command
 {
@@ -167,7 +168,7 @@ class RanetraceEventTestCommand extends Command
         $this->table(
             ['Setting', 'Value'],
             [
-                ['Queue enabled', config('ranetrace.events.queue', true) ? 'Yes' : 'No'],
+                ['Queue enabled', SwitchConfig::isOn('ranetrace.events.queue') ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.events')],
             ]
         );

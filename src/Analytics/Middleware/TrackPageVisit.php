@@ -23,6 +23,7 @@ use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\HourlyWarning;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Support\ScriptRoute;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -264,7 +265,7 @@ class TrackPageVisit
 
         // Last, so the list is read only for a request every other filter let
         // through: a headless browser in a cloud data center passes them all.
-        if (config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+        if (SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.exclude_data_center_ips')) {
             if ($this->seemsBehindUntrustedProxy($request)) {
                 $this->warnAboutUntrustedProxy();
             } elseif ($this->comesFromDataCenter($request)) {
@@ -387,7 +388,7 @@ class TrackPageVisit
         // A fourth case cannot be seen from here: a connection that only turns
         // out not to delay once the job lands (a failover falling through to
         // `deferred`). The job catches that one itself, from `held_until`.
-        if (! config('ranetrace.website_analytics.queue', true)) {
+        if (! SwitchConfig::isOn('ranetrace.website_analytics.queue')) {
             HandlePageVisitJob::dispatchSync($visitData);
 
             return;
@@ -395,7 +396,7 @@ class TrackPageVisit
 
         $job = new HandlePageVisitJob($visitData);
 
-        $isHeld = config('ranetrace.website_analytics.beacon.enabled', false)
+        $isHeld = SwitchConfig::isOn('ranetrace.website_analytics.beacon.enabled')
             && $this->canHoldVisit($job)
             && ScriptRoute::isRegistered('ranetrace.analytics.verify');
 
@@ -589,7 +590,7 @@ class TrackPageVisit
      */
     private function claimsModernChromiumWithoutClientHints(Request $request, string $userAgent): bool
     {
-        if (! config('ranetrace.website_analytics.bot_detection.require_client_hints', true)) {
+        if (! SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.require_client_hints')) {
             return false;
         }
 

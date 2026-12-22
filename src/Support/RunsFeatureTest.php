@@ -9,6 +9,7 @@ use Illuminate\Console\Command;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\CountingBatchBuffer;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * What the feature test commands share: the checks capture makes before it
@@ -34,8 +35,8 @@ trait RunsFeatureTest
      */
     protected function stopBeforeCapture(string $feature, Closure $reportDisabled): ?int
     {
-        if (! config('ranetrace.enabled', true)) {
-            $this->warn('⚠ Ranetrace is disabled (RANETRACE_ENABLED is false), so nothing is captured.');
+        if (! SwitchConfig::isOn('ranetrace.enabled')) {
+            $this->warn('⚠ Ranetrace is disabled ('.OutputFormatter::escape(SwitchConfig::whyOff('ranetrace.enabled')).'), so nothing is captured.');
 
             return Command::SUCCESS;
         }

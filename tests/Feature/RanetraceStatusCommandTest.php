@@ -331,7 +331,7 @@ test('a blank ingest key counts as missing', function (string $key): void {
     'whitespace' => ["\t\n "],
 ]);
 
-test('an enabled flag left as a string by env() decides health by its truthiness', function (string $enabled, bool $isEnabled): void {
+test('an enabled flag left as a string by env() decides health as capture reads it', function (string $enabled, bool $isEnabled): void {
     Config::set('ranetrace.enabled', $enabled);
     Config::set('ranetrace.key', null);
 

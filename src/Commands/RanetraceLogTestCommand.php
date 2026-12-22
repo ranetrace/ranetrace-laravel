@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Ranetrace\Laravel\Logging\LoggingConfig;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
+use Ranetrace\Laravel\Support\SwitchConfig;
 
 class RanetraceLogTestCommand extends Command
 {
@@ -111,7 +112,7 @@ class RanetraceLogTestCommand extends Command
         $this->table(
             ['Setting', 'Value'],
             [
-                ['Queue enabled', config('ranetrace.logging.queue', true) ? 'Yes' : 'No'],
+                ['Queue enabled', SwitchConfig::isOn('ranetrace.logging.queue') ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.logging')],
                 ['Minimum level', LoggingConfig::level()],
                 ['Excluded channels', implode(', ', config('ranetrace.logging.excluded_channels', [])) ?: '(none)'],

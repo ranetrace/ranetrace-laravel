@@ -12,6 +12,7 @@ use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\Logging\LogItemBuilder;
 use Throwable;
@@ -95,6 +96,6 @@ class RanetraceLogHandler extends AbstractProcessingHandler
             RouteSecretResolver::resolver(),
         );
 
-        CaptureDispatcher::dispatch(new HandleLogJob($logData), (bool) config('ranetrace.logging.queue', true));
+        CaptureDispatcher::dispatch(new HandleLogJob($logData), SwitchConfig::isOn('ranetrace.logging.queue'));
     }
 }

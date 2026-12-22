@@ -16,6 +16,7 @@ use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Support\WorkerMarks;
 use Ranetrace\Php\Http\Heartbeat;
 use Throwable;
@@ -40,6 +41,7 @@ class RanetraceWorkCommand extends Command
 
         WorkerMarks::record(WorkerMarks::WORK_RAN_KEY);
         LoggingConfig::warnAboutUnknownLevels();
+        SwitchConfig::writeWarnings();
 
         // Pause/buffer state lives in the cache and dispatch hits the queue. If
         // either backend is down, fail cleanly (log + non-zero exit) instead of
@@ -130,7 +132,7 @@ class RanetraceWorkCommand extends Command
     protected function dispatchHeartbeat(): void
     {
         try {
-            if (! config('ranetrace.enabled', true)) {
+            if (! SwitchConfig::isOn('ranetrace.enabled')) {
                 return;
             }
 
@@ -166,7 +168,7 @@ class RanetraceWorkCommand extends Command
     {
         try {
             if (! Ranetrace::isCaptureEnabled('website_analytics')
-                || ! config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+                || ! SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.exclude_data_center_ips')) {
                 return;
             }
 

@@ -17,6 +17,7 @@ use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\CoreDiagnostics;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\Config as CoreConfiguration;
 use Ranetrace\Php\Errors\ErrorContext;
@@ -37,13 +38,6 @@ use Throwable;
  */
 class Ranetrace
 {
-    /**
-     * The features `config/ranetrace.php` ships switched on.
-     *
-     * @var list<string>
-     */
-    private const array FEATURES_ON_BY_DEFAULT = ['errors', 'events'];
-
     /**
      * Determine whether capture is enabled for the given feature: the package
      * must be enabled, the feature itself enabled, and an API key configured
@@ -66,8 +60,8 @@ class Ranetrace
      */
     public static function isSwitchedOn(string $feature): bool
     {
-        return config('ranetrace.enabled', true)
-            && config("ranetrace.{$feature}.enabled", in_array($feature, self::FEATURES_ON_BY_DEFAULT, true));
+        return SwitchConfig::isOn('ranetrace.enabled')
+            && SwitchConfig::isOn("ranetrace.{$feature}.enabled");
     }
 
     /**
@@ -119,7 +113,7 @@ class Ranetrace
         try {
             $data = $this->buildErrorPayload($exception);
 
-            CaptureDispatcher::dispatch(new HandleErrorJob($data), (bool) config('ranetrace.errors.queue', true));
+            CaptureDispatcher::dispatch(new HandleErrorJob($data), SwitchConfig::isOn('ranetrace.errors.queue'));
         } catch (Throwable $e) {
             InternalLogger::error('Failed to capture exception', [
                 'exception' => $e->getMessage(),
@@ -149,7 +143,7 @@ class Ranetrace
                 return;
             }
 
-            if (config('ranetrace.events.queue', true)) {
+            if (SwitchConfig::isOn('ranetrace.events.queue')) {
                 HandleEventJob::dispatch($eventData);
             } else {
                 HandleEventJob::dispatchSync($eventData);

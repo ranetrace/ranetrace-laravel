@@ -14,6 +14,7 @@ use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
 use Ranetrace\Laravel\Jobs\HandlePageVisitJob;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
+use Ranetrace\Laravel\Support\SwitchConfig;
 
 class RanetraceAnalyticsTestCommand extends Command
 {
@@ -62,19 +63,19 @@ class RanetraceAnalyticsTestCommand extends Command
         $this->table(
             ['Setting', 'Value'],
             [
-                ['Enabled', config('ranetrace.website_analytics.enabled') ? '✅ Yes' : '❌ No'],
-                ['Queue enabled', config('ranetrace.website_analytics.queue', true) ? '✅ Yes' : '❌ No'],
+                ['Enabled', SwitchConfig::isOn('ranetrace.website_analytics.enabled') ? '✅ Yes' : '❌ No'],
+                ['Queue enabled', SwitchConfig::isOn('ranetrace.website_analytics.queue') ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.website_analytics')],
                 ['Timeout', config('ranetrace.website_analytics.timeout', 10).' seconds'],
                 ['Throttle', $throttleSeconds > 0 ? $throttleSeconds.' seconds' : 'Off, every view counts'],
                 ['User agent min length', AnalyticsConfig::minUserAgentLength()],
                 ['User agent max length', AnalyticsConfig::maxUserAgentLength()],
                 ['Minimum human score', AnalyticsConfig::minHumanScore()],
-                ['Client hints required', config('ranetrace.website_analytics.bot_detection.require_client_hints', true)
+                ['Client hints required', SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.require_client_hints')
                     ? '✅ From Chrome and Edge '.AnalyticsConfig::modernBrowserMinVersion()
                     : '❌ No'],
                 ['Excluded paths', count($excludedPaths).' path(s)'],
-                ['Visitor country from Cloudflare', config('ranetrace.website_analytics.country.enabled', true) ? '✅ Yes' : '❌ No'],
+                ['Visitor country from Cloudflare', SwitchConfig::isOn('ranetrace.website_analytics.country.enabled') ? '✅ Yes' : '❌ No'],
                 ...$this->dataCenterRows(),
             ]
         );
@@ -103,7 +104,7 @@ class RanetraceAnalyticsTestCommand extends Command
         $visitData = TrackPageVisit::buildVisitData($request, HumanProbabilityScorer::score($request));
 
         $buffered = $this->countBuffered('website_analytics', 'page_visits', function () use ($visitData): void {
-            config('ranetrace.website_analytics.queue', true)
+            SwitchConfig::isOn('ranetrace.website_analytics.queue')
                 ? HandlePageVisitJob::dispatch($visitData)
                 : HandlePageVisitJob::dispatchSync($visitData);
         });
@@ -132,13 +133,13 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Device type', 'mobile, tablet, desktop, or console'],
                 ['Browser', 'Chrome, Firefox, Safari, Edge, etc.'],
                 ['UTM parameters', 'source, medium, campaign, content, term'],
-                ...(config('ranetrace.website_analytics.country.enabled', true)
+                ...(SwitchConfig::isOn('ranetrace.website_analytics.country.enabled')
                     ? [['Country', 'The two-letter code Cloudflare puts on the request, from a trusted proxy only']]
                     : []),
                 ['Session ID (hashed)', 'HMAC-SHA256 (salted) for privacy'],
                 ['User agent (hashed)', 'HMAC-SHA256 (salted) for privacy'],
                 ['Human probability', 'Bot detection score (0-100, integer)'],
-                ...(config('ranetrace.website_analytics.beacon.enabled', false)
+                ...(SwitchConfig::isOn('ranetrace.website_analytics.beacon.enabled')
                     ? [['Human verification', 'Whether the beacon on the page answered']]
                     : []),
             ]
@@ -157,7 +158,7 @@ class RanetraceAnalyticsTestCommand extends Command
                 ['Extra bot list', 'ChatGPT-User, ClaudeBot, Slackbot, Puppeteer, etc.'],
                 ['Header validation', 'Requires Accept-Language, validates Accept header'],
                 ['Human probability', 'Requests scored as "bot" are excluded'],
-                ...(config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)
+                ...(SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.exclude_data_center_ips')
                     ? [['Data center addresses', 'Drops visits from the cloud data center networks on Ranetrace\'s list']]
                     : []),
             ]
@@ -242,7 +243,7 @@ class RanetraceAnalyticsTestCommand extends Command
      */
     private function dataCenterRows(): array
     {
-        if (! config('ranetrace.website_analytics.bot_detection.exclude_data_center_ips', true)) {
+        if (! SwitchConfig::isOn('ranetrace.website_analytics.bot_detection.exclude_data_center_ips')) {
             return [['Exclude data center addresses', '❌ No']];
         }
 

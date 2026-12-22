@@ -1,4 +1,5 @@
 @use('Ranetrace\Laravel\Support\BatchConfig')
+@use('Ranetrace\Laravel\Support\SwitchConfig')
 @php
     $cfg = $status['config'] ?? [];
     $enabled = $cfg['enabled'] ?? false;
@@ -41,7 +42,7 @@
             <div class="rt-kv">
                 <span class="rt-kv__key">{{ \Illuminate\Support\Str::headline($name) }}</span>
                 <span class="rt-kv__val">
-                    @php($on = (bool) config($configKey))
+                    @php($on = SwitchConfig::isOn($configKey))
                     <span class="rt-pill rt-pill--{{ $on ? 'ok' : 'muted' }}">{{ $on ? 'On' : 'Off' }}</span>
                 </span>
             </div>

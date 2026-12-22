@@ -10,6 +10,7 @@ use Ranetrace\Laravel\Services\RanetraceTestRun;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Php\Worker\TestResult;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
@@ -191,31 +192,23 @@ class RanetraceTestCommand extends Command
                 continue;
             }
 
-            $enabled = self::enabledFlag($key);
-            $queue = config("ranetrace.{$key}.queue", true);
-
             $rows[] = [
                 $name,
-                $enabled ? '✅ Enabled' : '❌ Disabled',
-                $queue ? '✅ Queued' : '⚡ Sync',
+                SwitchConfig::isOn("ranetrace.{$key}.enabled") ? '✅ Enabled' : '❌ Disabled',
+                SwitchConfig::isOn("ranetrace.{$key}.queue") ? '✅ Queued' : '⚡ Sync',
                 BatchConfig::describeFeatureQueue("ranetrace.{$key}"),
             ];
+        }
 
-            // Validate structure
-            if (! is_bool($enabled)) {
-                $this->warn("⚠️  {$name}: 'enabled' should be boolean, got ".gettype($enabled));
-            }
-
-            if (! is_bool($queue)) {
-                $this->warn("⚠️  {$name}: 'queue' should be boolean, got ".gettype($queue));
-            }
+        foreach (SwitchConfig::warnings() as $warning) {
+            $this->warn('⚠️  '.OutputFormatter::escape($warning));
         }
 
         $this->table(['Feature', 'Status', 'Processing', 'Queue'], $rows);
         $this->newLine();
 
         // Show warnings if features are disabled
-        $enabledFeatures = collect($features)->filter(fn (string $name, string $key): bool => (bool) self::enabledFlag($key));
+        $enabledFeatures = collect($features)->filter(fn (string $name, string $key): bool => SwitchConfig::isOn("ranetrace.{$key}.enabled"));
 
         if ($enabledFeatures->isEmpty()) {
             $this->warn('⚠️  All features are currently disabled.');
@@ -238,14 +231,14 @@ class RanetraceTestCommand extends Command
                 [
                     ['Timeout', ($config['errors']['timeout'] ?? 10).' seconds'],
                     ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.errors')],
-                    ['Capture user email', ($config['errors']['capture_user_email'] ?? false) ? 'Yes' : 'No'],
+                    ['Capture user email', SwitchConfig::isOn('ranetrace.errors.capture_user_email') ? 'Yes' : 'No'],
                 ]
             );
             $this->newLine();
         }
 
-        if (! config('ranetrace.enabled', true)) {
-            $this->warn('RANETRACE_ENABLED is false, so nothing new is captured and this test sends nothing.');
+        if (! SwitchConfig::isOn('ranetrace.enabled')) {
+            $this->warn(OutputFormatter::escape(SwitchConfig::whyOff('ranetrace.enabled')).', so nothing new is captured and this test sends nothing.');
             $this->error(TestResult::closingLine(false));
 
             return self::FAILURE;
@@ -324,15 +317,6 @@ class RanetraceTestCommand extends Command
         $this->newLine();
 
         return $accepted;
-    }
-
-    /**
-     * A feature's `enabled` flag as it is set, or, where the host's config
-     * leaves it out, the answer capture gives ({@see Ranetrace::isSwitchedOn()}).
-     */
-    private static function enabledFlag(string $key): mixed
-    {
-        return config("ranetrace.{$key}.enabled", Ranetrace::isSwitchedOn($key));
     }
 
     /**

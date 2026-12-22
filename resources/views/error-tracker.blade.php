@@ -47,8 +47,7 @@
     'sampleRate' => config('ranetrace.javascript_errors.sample_rate'),
     'maxBreadcrumbs' => config('ranetrace.javascript_errors.max_breadcrumbs'),
     'ignoredErrors' => config('ranetrace.javascript_errors.ignored_errors'),
-    // Cast here, not read strictly: `env()` leaves `'1'` a string.
-    'captureConsoleErrors' => (bool) config('ranetrace.javascript_errors.capture_console_errors'),
+    'captureConsoleErrors' => \Ranetrace\Laravel\Support\SwitchConfig::isOn('ranetrace.javascript_errors.capture_console_errors'),
     // This relay sits behind the `web` group's CSRF middleware, so the script is
     // given a token and sends `X-CSRF-TOKEN`. A host that configures no token
     // (the framework-agnostic SDK, whose relay checks Origin/Referer instead)

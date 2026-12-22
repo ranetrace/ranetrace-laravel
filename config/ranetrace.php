@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+/*
+ * A setting that switches something on or off takes true, false, 1 or 0. Any
+ * other word is off, `on` and `yes` included, and is named in the internal log
+ * and by `php artisan ranetrace:status`.
+ */
+
 return [
     'enabled' => env('RANETRACE_ENABLED', true),
     'key' => env('RANETRACE_KEY'),

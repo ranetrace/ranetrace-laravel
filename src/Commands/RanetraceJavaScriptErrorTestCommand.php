@@ -10,6 +10,7 @@ use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
 use Ranetrace\Php\JavaScript\IgnoredErrors;
 use Ranetrace\Php\JavaScript\MaxBreadcrumbs;
@@ -39,12 +40,12 @@ class RanetraceJavaScriptErrorTestCommand extends Command
         $this->table(
             ['Setting', 'Value'],
             [
-                ['Enabled', config('ranetrace.javascript_errors.enabled') ? '✅ Yes' : '❌ No'],
+                ['Enabled', SwitchConfig::isOn('ranetrace.javascript_errors.enabled') ? '✅ Yes' : '❌ No'],
                 ['Sample rate', SampleRate::of(config('ranetrace.javascript_errors.sample_rate')) * 100 .'%'],
-                ['Queue enabled', config('ranetrace.javascript_errors.queue', true) ? '✅ Yes' : '❌ No'],
+                ['Queue enabled', SwitchConfig::isOn('ranetrace.javascript_errors.queue') ? '✅ Yes' : '❌ No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.javascript_errors')],
                 ['Max breadcrumbs', MaxBreadcrumbs::of(config('ranetrace.javascript_errors.max_breadcrumbs'))],
-                ['Capture console errors', config('ranetrace.javascript_errors.capture_console_errors') ? '✅ Yes' : '❌ No'],
+                ['Capture console errors', SwitchConfig::isOn('ranetrace.javascript_errors.capture_console_errors') ? '✅ Yes' : '❌ No'],
                 ['Ignored errors', count(IgnoredErrors::patterns(config('ranetrace.javascript_errors.ignored_errors'))).' pattern(s)'],
             ]
         );
@@ -93,7 +94,7 @@ class RanetraceJavaScriptErrorTestCommand extends Command
         );
 
         $buffered = $this->countBuffered('javascript_errors', 'javascript_errors', function () use ($errorData): void {
-            config('ranetrace.javascript_errors.queue', true)
+            SwitchConfig::isOn('ranetrace.javascript_errors.queue')
                 ? HandleJavaScriptErrorJob::dispatch($errorData)
                 : HandleJavaScriptErrorJob::dispatchSync($errorData);
         });

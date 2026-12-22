@@ -13,6 +13,7 @@ use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\JavaScript\ErrorItemBuilder;
 use Ranetrace\Php\JavaScript\IgnoredErrors;
@@ -76,7 +77,7 @@ class JavaScriptErrorController extends Controller
 
     private function process(Request $request): JsonResponse
     {
-        if (! config('ranetrace.enabled', true)) {
+        if (! SwitchConfig::isOn('ranetrace.enabled')) {
             return response()->json([
                 'success' => false,
                 'message' => 'Ranetrace is not enabled',
@@ -160,7 +161,7 @@ class JavaScriptErrorController extends Controller
             timestampFallback: now()->format('c'),
         );
 
-        if (config('ranetrace.javascript_errors.queue', true)) {
+        if (SwitchConfig::isOn('ranetrace.javascript_errors.queue')) {
             HandleJavaScriptErrorJob::dispatch($errorData);
         } else {
             HandleJavaScriptErrorJob::dispatchSync($errorData);

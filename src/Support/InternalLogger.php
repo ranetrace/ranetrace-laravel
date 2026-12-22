@@ -106,7 +106,7 @@ class InternalLogger
      */
     public static function todaysFile(): string
     {
-        if (! config('ranetrace.internal_logging.enabled', true)) {
+        if (! SwitchConfig::isOn('ranetrace.internal_logging.enabled')) {
             return '';
         }
 
@@ -126,7 +126,7 @@ class InternalLogger
     protected static function log(string $level, string $message, array $context = []): void
     {
         // Check if internal logging is disabled
-        if (! config('ranetrace.internal_logging.enabled', true)) {
+        if (! SwitchConfig::isOn('ranetrace.internal_logging.enabled')) {
             return;
         }
 
@@ -147,7 +147,7 @@ class InternalLogger
     protected static function logToStderr(string $level, string $message, array $context, Throwable $channelError): void
     {
         // Check if stderr fallback is enabled
-        if (! config('ranetrace.internal_logging.stderr_fallback', true)) {
+        if (! SwitchConfig::isOn('ranetrace.internal_logging.stderr_fallback')) {
             return;
         }
 

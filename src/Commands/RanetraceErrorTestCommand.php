@@ -10,6 +10,7 @@ use Illuminate\Console\Command;
 use Ranetrace\Laravel\Facades\Ranetrace;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\RunsFeatureTest;
+use Ranetrace\Laravel\Support\SwitchConfig;
 
 class RanetraceErrorTestCommand extends Command
 {
@@ -84,10 +85,10 @@ class RanetraceErrorTestCommand extends Command
         $this->table(
             ['Setting', 'Value'],
             [
-                ['Queue enabled', config('ranetrace.errors.queue', true) ? 'Yes' : 'No'],
+                ['Queue enabled', SwitchConfig::isOn('ranetrace.errors.queue') ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.errors')],
                 ['Timeout', config('ranetrace.errors.timeout', 10).' seconds'],
-                ['Capture user email', config('ranetrace.errors.capture_user_email', false) ? 'Yes' : 'No'],
+                ['Capture user email', SwitchConfig::isOn('ranetrace.errors.capture_user_email') ? 'Yes' : 'No'],
             ]
         );
 

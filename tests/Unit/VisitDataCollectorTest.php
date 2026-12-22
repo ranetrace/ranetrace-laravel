@@ -579,7 +579,7 @@ test('it reads the header the way a web server hands it over, whatever its case 
         ->and(countryCodeFor($lowerCased))->toBe('BE');
 });
 
-test('a switch value that is not a boolean is read as truthy or falsy, as the other switches are', function (mixed $value, ?string $expected): void {
+test('a switch value that is not a boolean is read as the other switches are', function (mixed $value, ?string $expected): void {
     trustCountryTestProxy();
     config(['ranetrace.website_analytics.country.enabled' => $value]);
 

@@ -6,6 +6,7 @@ namespace Ranetrace\Laravel\Analytics;
 
 use Illuminate\Http\Request;
 use Ranetrace\Laravel\Support\Core;
+use Ranetrace\Laravel\Support\SwitchConfig;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\Support\BrowserIdentity;
 use Ranetrace\Php\Support\DeviceType;
@@ -100,7 +101,7 @@ class VisitDataCollector
             // The raw user agent only under the debug switch that sends it:
             // the visit is handed to the queue, which stores it until the job
             // runs and keeps it with a failed job.
-            ...(config('ranetrace.website_analytics.debug.preserve_user_agent', false)
+            ...(SwitchConfig::isOn('ranetrace.website_analytics.debug.preserve_user_agent')
                 ? ['user_agent' => Utf8::repairNullable($userAgent)]
                 : []),
             'user_agent_hash' => $fingerprints->generateUserAgentHash($userAgent),
@@ -182,7 +183,7 @@ class VisitDataCollector
      */
     protected static function countryCode(Request $request): ?string
     {
-        if (! config('ranetrace.website_analytics.country.enabled', true) || ! $request->isFromTrustedProxy()) {
+        if (! SwitchConfig::isOn('ranetrace.website_analytics.country.enabled') || ! $request->isFromTrustedProxy()) {
             return null;
         }
 
