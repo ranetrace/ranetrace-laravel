@@ -96,6 +96,8 @@ php artisan vendor:publish --tag="ranetrace-laravel-config"
 - **Events:** call `Ranetrace::trackEvent('newsletter_signup', ['source' => 'footer'])`, or a helper such as `RanetraceEvents::sale(...)`, with `use Ranetrace\Laravel\Facades\Ranetrace;` and `use Ranetrace\Laravel\Facades\RanetraceEvents;`.
 - **A handled exception:** `Ranetrace::report($e)`, with the same `Ranetrace` import.
 
+A setting that switches something on or off takes `true`, `false`, `1` or `0`. Any other word is off, `on` and `yes` included, and `php artisan ranetrace:status` names it.
+
 Each feature has its own test command: `ranetrace:test-errors`, `ranetrace:test-events`, `ranetrace:test-logging`, `ranetrace:test-analytics` and `ranetrace:test-javascript-errors`.
 
 ## What leaves your application
