@@ -114,7 +114,7 @@ class RanetraceLogTestCommand extends Command
             [
                 ['Queue enabled', SwitchConfig::isOn('ranetrace.logging.queue') ? 'Yes' : 'No'],
                 ['Queue name', BatchConfig::describeFeatureQueue('ranetrace.logging')],
-                ['Minimum level', LoggingConfig::level()],
+                ['Minimum level', LoggingConfig::level(config('logging.channels.ranetrace.level'))],
                 ['Excluded channels', implode(', ', config('ranetrace.logging.excluded_channels', [])) ?: '(none)'],
             ]
         );

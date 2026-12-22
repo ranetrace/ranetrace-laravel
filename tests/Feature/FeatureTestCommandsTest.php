@@ -138,19 +138,6 @@ test('the logging test says what it writes, not that it sends it', function (): 
         ->not->toContain('log sent');
 });
 
-test('the logging test shows the minimum level in force, which is notice when the setting is left blank', function (?string $configured, string $level): void {
-    Queue::fake();
-    Config::set('ranetrace.logging.level', $configured);
-
-    [, $output] = artisanRun('ranetrace:test-logging');
-
-    expect($output)->toMatch("/\\| Minimum level\\s+\\| {$level}\\s+\\|/");
-})->with([
-    'blank' => ['', 'notice'],
-    'null' => [null, 'notice'],
-    'a level' => ['error', 'error'],
-]);
-
 test('the error test says what each step reports', function (): void {
     Queue::fake();
     [, $output] = artisanRun('ranetrace:test-errors');

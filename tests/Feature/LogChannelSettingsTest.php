@@ -108,6 +108,31 @@ test('a ranetrace channel the host defined keeps its own level, and takes the pa
     'null' => [null, ['warning', 'error']],
 ]);
 
+test('the logging test shows the minimum level in force, which is notice when the setting is left blank', function (?string $configured, string $level): void {
+    Config::set('logging.channels', Arr::except(config('logging.channels'), 'ranetrace'));
+    registerWithSetting('logging', 'level', $configured);
+
+    [, $output] = artisanRun('ranetrace:test-logging');
+
+    expect($output)->toMatch("/\\| Minimum level\\s+\\| {$level}\\s+\\|/");
+})->with([
+    'blank' => ['', 'notice'],
+    'null' => [null, 'notice'],
+    'a level' => ['error', 'error'],
+]);
+
+test('the logging test shows the level of a ranetrace channel the host defined, and the package\'s when it is blank', function (?string $hostLevel, string $level): void {
+    Config::set('logging.channels.ranetrace', ['driver' => 'ranetrace', 'level' => $hostLevel]);
+    registerWithSetting('logging', 'level', 'warning');
+
+    [, $output] = artisanRun('ranetrace:test-logging');
+
+    expect($output)->toMatch("/\\| Minimum level\\s+\\| {$level}\\s+\\|/");
+})->with([
+    'its own level' => ['error', 'error'],
+    'blank' => ['', 'warning'],
+]);
+
 // --- a level that does not exist, or in another case ---
 
 test('the ranetrace channel accepts a level in any case, and sends from notice up for one that does not exist', function (mixed $configured, array $sentLevels): void {
