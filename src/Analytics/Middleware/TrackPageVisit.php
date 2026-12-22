@@ -219,11 +219,8 @@ class TrackPageVisit
             }
         }
 
-        $minLength = config('ranetrace.website_analytics.user_agent.min_length', 10);
-        $maxLength = config('ranetrace.website_analytics.user_agent.max_length', 1000);
-
         $userAgentLength = mb_strlen($userAgent, encoding: 'UTF-8');
-        if ($userAgentLength < $minLength || $userAgentLength > $maxLength) {
+        if ($userAgentLength < AnalyticsConfig::minUserAgentLength() || $userAgentLength > AnalyticsConfig::maxUserAgentLength()) {
             return;
         }
 

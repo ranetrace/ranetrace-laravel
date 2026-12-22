@@ -273,6 +273,45 @@ test('a throttle window of zero or less counts every view', function (mixed $con
     'a negative number' => ['-5'],
 ]);
 
+test('a user agent length limit that is blank or not a number gives the default limits', function (mixed $configured): void {
+    Bus::fake();
+    config(['ranetrace.website_analytics.user_agent' => ['min_length' => $configured, 'max_length' => $configured]]);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    // One over the default maximum, which is the only thing it is refused for.
+    $longUserAgent = ['User-Agent' => mb_str_pad(humanBrowserHeaders()['User-Agent'], 1001, ' x')];
+    visitFrom('203.0.113.7', $longUserAgent);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+
+    config(['ranetrace.website_analytics.user_agent.max_length' => 1001]);
+    visitFrom('203.0.113.7', $longUserAgent);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 2);
+})->with([
+    'blank' => [''],
+    'null' => [null],
+    'text' => ['long'],
+]);
+
+test('a user agent length limit set in the environment, which arrives as a string, is used', function (): void {
+    Bus::fake();
+    $length = mb_strlen(humanBrowserHeaders()['User-Agent']);
+
+    config(['ranetrace.website_analytics.user_agent.max_length' => (string) ($length - 1)]);
+    visitFrom('203.0.113.7');
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+
+    config(['ranetrace.website_analytics.user_agent.max_length' => (string) $length]);
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+});
+
 test('it does not track when analytics is disabled', function (): void {
     config(['ranetrace.website_analytics.enabled' => false]);
 

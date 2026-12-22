@@ -22,6 +22,22 @@ final class AnalyticsConfig
         return self::number('throttle_seconds', 30);
     }
 
+    /**
+     * The fewest characters a user agent may have for its visit to count.
+     */
+    public static function minUserAgentLength(): int
+    {
+        return self::number('user_agent.min_length', 10);
+    }
+
+    /**
+     * The most characters a user agent may have for its visit to count.
+     */
+    public static function maxUserAgentLength(): int
+    {
+        return self::number('user_agent.max_length', 1000);
+    }
+
     private static function number(string $key, int $default): int
     {
         $configured = config("ranetrace.website_analytics.{$key}");
