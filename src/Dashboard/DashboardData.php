@@ -128,19 +128,23 @@ class DashboardData
     }
 
     /**
-     * How long ago the API last accepted a heartbeat, such as "2m 5s ago",
-     * from `heartbeat.last_sent`. A stamp of now or later, from a clock set
-     * back, reads as "just now".
+     * How long ago a Unix timestamp was, such as "2m 5s ago". One of now or
+     * later, from a clock set back, reads as "just now".
+     */
+    public static function ago(int $timestamp): string
+    {
+        $age = now()->timestamp - $timestamp;
+
+        return $age <= 0 ? 'just now' : self::formatDuration($age).' ago';
+    }
+
+    /**
+     * How long ago the API last accepted a heartbeat, from
+     * `heartbeat.last_sent`.
      */
     public static function describeLastHeartbeat(?int $lastSent): string
     {
-        if ($lastSent === null) {
-            return 'No heartbeat sent yet';
-        }
-
-        $age = now()->timestamp - $lastSent;
-
-        return $age <= 0 ? 'just now' : self::formatDuration($age).' ago';
+        return $lastSent === null ? 'No heartbeat sent yet' : self::ago($lastSent);
     }
 
     /**

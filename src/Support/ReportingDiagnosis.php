@@ -545,7 +545,7 @@ class ReportingDiagnosis
 
     protected function ago(int $timestamp): string
     {
-        return DashboardData::describeLastHeartbeat($timestamp);
+        return DashboardData::ago($timestamp);
     }
 
     protected function duration(int $since): string
