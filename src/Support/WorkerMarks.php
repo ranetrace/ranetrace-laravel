@@ -16,6 +16,13 @@ use Throwable;
  *
  * Writing never throws. A mark is written inside the host's scheduler and
  * queue worker, and a cache store that is down must cost them nothing.
+ *
+ * @phpstan-type Marks array{
+ *     scheduler_started: ?int,
+ *     work_ran: ?int,
+ *     heartbeat_ran: ?int,
+ *     heartbeat_waiting_since: ?int,
+ * }
  */
 final class WorkerMarks
 {
@@ -71,7 +78,7 @@ final class WorkerMarks
      * cannot be read. `heartbeat_waiting_since` is null when a worker ran a
      * heartbeat since.
      *
-     * @return array{scheduler_started: ?int, work_ran: ?int, heartbeat_ran: ?int, heartbeat_waiting_since: ?int}|null
+     * @return Marks|null
      */
     public static function read(): ?array
     {

@@ -19,6 +19,7 @@ use Ranetrace\Laravel\Services\RanetraceApiClient;
  * API, which the web dashboard never does, and it needs the schedule, which a
  * web request does not have.
  *
+ * @phpstan-import-type Marks from WorkerMarks
  * @phpstan-import-type ScheduleAnswer from WorkerSchedule
  *
  * @phpstan-type Finding array{state: ReportingState, detail: string, advice: ?string}
@@ -109,7 +110,7 @@ class ReportingDiagnosis
 
     /**
      * @param  array<string, mixed>  $status
-     * @param  array{scheduler_started: ?int, work_ran: ?int, heartbeat_ran: ?int, heartbeat_waiting_since: ?int}|null  $marks
+     * @param  Marks|null  $marks
      * @return Finding
      */
     protected function scheduler(array $status, ?array $marks): array
@@ -209,7 +210,7 @@ class ReportingDiagnosis
 
     /**
      * @param  array<string, mixed>  $status
-     * @param  array{scheduler_started: ?int, work_ran: ?int, heartbeat_ran: ?int, heartbeat_waiting_since: ?int}|null  $marks
+     * @param  Marks|null  $marks
      * @return Finding
      */
     protected function queueWorker(array $status, ?array $marks): array
@@ -276,7 +277,7 @@ class ReportingDiagnosis
 
     /**
      * @param  array<string, mixed>  $status
-     * @param  array{scheduler_started: ?int, work_ran: ?int, heartbeat_ran: ?int, heartbeat_waiting_since: ?int}|null  $marks
+     * @param  Marks|null  $marks
      * @return array{state: ReportingState, detail: string, advice: ?string, result: KeyAnswer}
      */
     protected function key(array $status, ?array $marks): array
@@ -321,7 +322,7 @@ class ReportingDiagnosis
      * be another one.
      *
      * @param  array<string, mixed>  $status
-     * @param  array{scheduler_started: ?int, work_ran: ?int, heartbeat_ran: ?int, heartbeat_waiting_since: ?int}|null  $marks
+     * @param  Marks|null  $marks
      * @return Finding
      */
     protected function acceptedKey(array $status, ?array $marks, string $api): array
