@@ -96,10 +96,13 @@ class ReportingDiagnosis
             'key' => $this->key($status, $marks),
         ];
 
+        $causes = $this->partsInState($findings, ReportingState::Fail);
+        $unknown = $this->partsInState($findings, ReportingState::Unknown);
+
         return [
-            'answer' => $this->answer($status, $findings),
-            'causes' => $this->partsInState($findings, ReportingState::Fail),
-            'unknown' => $this->partsInState($findings, ReportingState::Unknown),
+            'answer' => $this->answer($status, $findings, $causes, $unknown),
+            'causes' => $causes,
+            'unknown' => $unknown,
             ...$findings,
         ];
     }
@@ -344,15 +347,14 @@ class ReportingDiagnosis
     /**
      * @param  array<string, mixed>  $status
      * @param  array<string, array<string, mixed>>  $findings
+     * @param  list<string>  $causes
+     * @param  list<string>  $unknown
      */
-    protected function answer(array $status, array $findings): string
+    protected function answer(array $status, array $findings, array $causes, array $unknown): string
     {
         if (! $status['config']['enabled']) {
             return 'Ranetrace is switched off here, so nothing new is captured. Items already buffered are still sent.';
         }
-
-        $causes = $this->partsInState($findings, ReportingState::Fail);
-        $unknown = $this->partsInState($findings, ReportingState::Unknown);
 
         $isUnreachable = $findings['key']['result'] === KeyAnswer::Unreachable;
 
