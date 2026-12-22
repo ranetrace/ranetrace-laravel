@@ -111,13 +111,13 @@ php artisan ranetrace:pause-clear --all
 
 `healthy` in the `--json` output is false when an enabled installation has no ingest key, when everything is paused, when a buffer is at 80 percent of its capacity, when a drain is stalled (a buffer holds an item older than ten minutes and no batch of that type was sent in that time), when a paused feature has waited longer than its pause explains, or when ten or more Ranetrace jobs failed in the last 24 hours. A pause the API asked for, after a 403, 413, 422 or 429, excuses its feature for 30 minutes, measured the same way. A pause set after the batch job's own retries, after a network failure or a server error, excuses nothing beyond the ten minutes. In `--json`, `drain.stalled` lists the stalled features that are not paused, and `drain.paused_stalled` the paused ones that have waited too long. A stalled drain means captured data is not leaving the application.
 
-`ranetrace:status` reads the schedule and lists each `ranetrace:work` entry with its overlap lock. The `--json` output carries it under `schedule`, whose `warnings` name what it found: `not_scheduled` (no entry, and no batch in the last ten minutes), `default_lock_expiry` (a lock with Laravel's 24 hour default) and `lock_stuck` (a lock held while the drain is stalled). Only the command can read the schedule; the web dashboard cannot.
+`ranetrace:status` reads the schedule and lists each `ranetrace:work` entry with its overlap lock and whether its line has a condition of its own (`has_condition` in `--json`). The `--json` output carries it under `schedule`, whose `warnings` name what it found: `not_scheduled` (no entry, and no batch in the last ten minutes), `default_lock_expiry` (a lock with Laravel's 24 hour default) and `lock_stuck` (a lock held while the drain is stalled). Only the command can read the schedule; the web dashboard cannot.
 
 `ranetrace:status` also shows when Ranetrace last accepted a heartbeat, under "Heartbeat", and the web dashboard shows it in its header as "Last heartbeat". In `--json` it is `heartbeat.last_sent`, a Unix timestamp, or null when none was accepted yet. It is information only and does not change `healthy`.
 
 The last section of `ranetrace:status`, "Reporting", judges the three things that have to work and ends with one answer: which of them is the cause, that all three are fine, or what can't be told yet and why.
 
-- **Scheduler:** when it last started `ranetrace:work`, against the times the schedule says it should have. A run by hand does not count.
+- **Scheduler:** when it last started `ranetrace:work`, against the times the schedule says it should have. A run by hand does not count. When its schedule line has a condition of its own (`when()`, `skip()`, `between()`, `unlessBetween()`), a missed run reads as unknown, because the condition may have held it back. The command does not run the condition.
 - **Queue worker:** when a worker last ran a heartbeat job, and how long the oldest one that no worker has run has waited. Two to ten minutes can be a busy queue and reads as unknown. Longer is a failure, unless batches still go out. A connection that runs jobs itself (`sync`) needs no worker.
 - **Key:** the API's answer to one request that sends the key and stores nothing, of at most 5 seconds. Refused, unreachable and throttled are three different results: only a refusal is about the key.
 
@@ -134,7 +134,7 @@ In `--json` it is `reporting`: `answer` in words, `causes` and `unknown` as list
 - Nothing is lost by time alone: items wait in the buffer until they are sent, up to `RANETRACE_BATCH_MAX_BUFFER_SIZE` per feature, after which the oldest are dropped first. A cache store that evicts keys under memory pressure (Redis with an eviction `maxmemory-policy`, Memcached) can still drop a buffer, so use a lock-capable store with room to spare
 
 **Ranetrace says the application stopped reporting:**
-- No heartbeat arrived for 30 minutes. Run `php artisan ranetrace:status` on the server that runs the scheduler and read its last section, "Reporting": it names the cause and the fix
+- No heartbeat arrived for 30 minutes. Run `php artisan ranetrace:status` on the server that runs the scheduler and read its last section, "Reporting": it names the cause and the fix, or says what it can't tell and why
 - Verify that the scheduler runs `ranetrace:work` and that a queue worker processes the queue the batch jobs go to: the heartbeat takes the same road as the data
 - Check for a global pause in `ranetrace:status`: a rejected key stops the heartbeat as it stops the data
 - Check the `ranetrace_internal` log for "Heartbeat was not accepted", which carries the status the API answered with
