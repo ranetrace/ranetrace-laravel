@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Jobs;
 
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -78,6 +79,17 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     public function uniqueId(): string
     {
         return "ranetrace:batch:{$this->type}";
+    }
+
+    /**
+     * The store the uniqueness lock lives in: the batch store, which the
+     * scheduler and every queue worker share. In the application's default
+     * store, which may be a file on one machine, a worker elsewhere could not
+     * free the lock the scheduler took, and the type would wait for $uniqueFor.
+     */
+    public function uniqueVia(): Repository
+    {
+        return BatchConfig::cacheStore();
     }
 
     /**

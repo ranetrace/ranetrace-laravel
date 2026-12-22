@@ -255,3 +255,35 @@ test('a batch job queued before the key went missing takes nothing, and the next
         ->and($buffer->count('events'))->toBe(0)
         ->and(queuedJobCount())->toBe(0);
 });
+
+/**
+ * Make the application's default cache store the one only `$machine` reaches,
+ * as a `file` store is when the scheduler and the queue worker run on two
+ * servers. The batch store stays the one both share.
+ */
+function useDefaultCacheOf(string $machine): void
+{
+    Config::set("cache.stores.{$machine}", ['driver' => 'array', 'serialize' => true]);
+    Config::set('cache.default', $machine);
+    app()->forgetInstance('cache.store');
+}
+
+test('a worker on another machine than the scheduler frees the batch job for the next run', function (): void {
+    Config::set('ranetrace.batch.cache_driver', 'array');
+    $deliveries = fakeRanetraceEventsApi();
+    $buffer = app(RanetraceBatchBuffer::class);
+
+    foreach (['first', 'second'] as $name) {
+        $buffer->addItem('events', ['event_name' => $name]);
+
+        useDefaultCacheOf('scheduler');
+        Artisan::call('ranetrace:work');
+        expect(queuedJobCount())->toBe(1);
+
+        useDefaultCacheOf('worker');
+        runOneQueuedJob();
+    }
+
+    expect($deliveries['accepted'])->toBe(['first' => 1, 'second' => 1])
+        ->and($buffer->count('events'))->toBe(0);
+});
