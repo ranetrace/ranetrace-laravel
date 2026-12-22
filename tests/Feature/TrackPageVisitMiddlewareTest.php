@@ -1032,6 +1032,35 @@ test('a queue route to a connection that runs jobs at once wins over a delaying 
     'Queue routes arrived in Laravel 13, so on Laravel 12 no host can route the job away from the default.',
 );
 
+test('a visit is sent at once and unflagged when the route its beacon posts to is not registered', function (): void {
+    // A route cache built before analytics was switched on lists no such
+    // route, and the page then carries no beacon to wait for.
+    $this->configOverrides = ['ranetrace.website_analytics.enabled' => false];
+    $this->reloadApplication();
+    Bus::fake();
+    config([
+        'queue.default' => 'database',
+        'ranetrace.website_analytics.enabled' => true,
+        'ranetrace.website_analytics.beacon.enabled' => true,
+    ]);
+    Route::get('/beacon-routeless-probe', fn () => response(
+        (string) request()->attributes->get('ranetrace_view_token')
+    ))->middleware(['web', TrackPageVisit::class]);
+
+    $response = $this->withHeaders(humanBrowserHeaders())->get('/beacon-routeless-probe');
+
+    expect($response->assertOk()->getContent())->toBe('');
+
+    Bus::assertDispatched(HandlePageVisitJob::class, function (HandlePageVisitJob $job): bool {
+        $data = $job->getVisitData();
+
+        return ! array_key_exists('verified_human', $data)
+            && ! array_key_exists('view_token', $data)
+            && ! array_key_exists('held_until', $data)
+            && $job->delay === null;
+    });
+});
+
 test('a failover connection that falls through to a target running jobs at once ships no flag', function (): void {
     // Laravel's stock failover is `database` then `deferred`. Here the first
     // target is down for real (the test database has no jobs table) and the

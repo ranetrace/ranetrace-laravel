@@ -21,6 +21,7 @@ use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Support\HourlyWarning;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\ScriptRoute;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -371,10 +372,10 @@ class TrackPageVisit
      */
     private function dispatchVisit(Request $request, array $visitData): void
     {
-        // Two paths lead to a visit that carries no `verified_human` field at
-        // all, rather than a false one, and to a view with no token (so the
-        // directive renders no beacon for it). Both are cases where the visit
-        // cannot be held while the beacon has time to answer:
+        // With the beacon on, three paths still lead to a visit that carries no
+        // `verified_human` field at all, rather than a false one, and to a view
+        // with no token (so the directive renders no beacon for it). In each of
+        // them no beacon can answer while the visit is held:
         //
         // - `website_analytics.queue` is off: the job runs inline, before the
         //   response has even left the server.
@@ -382,8 +383,11 @@ class TrackPageVisit
         //   `deferred` and `background`, which inherit its `later()` and so
         //   ignore the delay): the job would read an absent mark every time
         //   and report every visit unverified.
+        // - the route the beacon posts to is not registered, as with a route
+        //   cache built before analytics was switched on: the page then
+        //   carries no beacon.
         //
-        // A third case cannot be seen from here: a connection that only turns
+        // A fourth case cannot be seen from here: a connection that only turns
         // out not to delay once the job lands (a failover falling through to
         // `deferred`). The job catches that one itself, from `held_until`.
         if (! config('ranetrace.website_analytics.queue', true)) {
@@ -394,7 +398,11 @@ class TrackPageVisit
 
         $job = new HandlePageVisitJob($visitData);
 
-        if (! config('ranetrace.website_analytics.beacon.enabled', false) || ! $this->canHoldVisit($job)) {
+        $isHeld = config('ranetrace.website_analytics.beacon.enabled', false)
+            && $this->canHoldVisit($job)
+            && ScriptRoute::isRegistered('ranetrace.analytics.verify');
+
+        if (! $isHeld) {
             // Dispatched onto the host's own connection even when it runs jobs
             // at once, so `deferred` and `background` keep their semantics.
             dispatch($job);
