@@ -43,11 +43,13 @@ class HumanProbabilityScorer
      * then the browser. `X11` stands for every desktop that is neither
      * Windows nor macOS, ChromeOS and the BSDs included. A browser inside an
      * iPhone or iPad app names no browser: it ends in `Mobile/` and a build,
-     * with at most the app's name behind it.
+     * with at most the app's name behind it. On an iPad it can call itself a
+     * Mac and end at the engine.
      */
     protected const string BROWSER_STRUCTURE = '~(?:Mozilla|AppleWebKit|Chrome|Safari|Firefox|Edge|MSIE|Trident).*(?:'
         .'(?:Windows NT|Macintosh|X11|Linux|Android|iPhone|iPad).*(?:Chrome|Safari|Firefox|Edge|MSIE)'
         .'|(?:iPhone|iPad).*AppleWebKit.*Mobile/'
+        .'|Macintosh.*AppleWebKit/[\d.]+ \(KHTML, like Gecko\)'
         .')~';
 
     /**

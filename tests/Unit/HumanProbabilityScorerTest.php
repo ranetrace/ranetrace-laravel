@@ -89,6 +89,26 @@ test('a browser on a less common platform scores what the same browser scores on
         'Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1',
         fn (): array => array_diff_key(firefoxAndSafariPageHeaders(), array_flip(['Sec-Fetch-Site', 'Sec-Fetch-Mode', 'Sec-Fetch-Dest'])),
     ],
+    'the browser inside an iPad app, which calls itself a Mac' => [
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+        fn (): array => firefoxAndSafariPageHeaders(),
+    ],
+    'the browser inside an iPad app that adds its own name' => [
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Pinterest/13.2',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+        fn (): array => firefoxAndSafariPageHeaders(),
+    ],
+]);
+
+test('a Mac without a browser engine behind it still scores below a browser', function (string $userAgent): void {
+    $request = Illuminate\Http\Request::create('/', 'GET');
+    $request->headers->replace(['User-Agent' => $userAgent, 'Accept-Language' => 'nl-NL,nl;q=0.9', ...firefoxAndSafariPageHeaders()]);
+
+    expect(HumanProbabilityScorer::score($request)['score'])->toBeLessThan(70);
+})->with([
+    'no engine' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    'an engine without the rest' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
 ]);
 
 test('a page opened through wire:navigate scores what the same request with an HTML Accept header scores', function (): void {
