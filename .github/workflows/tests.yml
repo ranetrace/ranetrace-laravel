@@ -77,3 +77,63 @@ jobs:
 
       - name: Tests (Pest)
         run: vendor/bin/pest --compact --exclude-testsuite=Browser
+
+  lowest-core:
+    runs-on: ubuntu-24.04
+
+    name: Lowest ranetrace-php this package allows
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, curl, libxml, fileinfo, intl
+          coverage: none
+
+      - name: Install the lowest ranetrace-php
+        # The other jobs install the newest core. A call to something newer than the constraint allows would pass there and be a fatal error for an application that has not updated the core.
+        run: |
+          lowest=$(php -r 'echo ltrim(json_decode(file_get_contents("composer.json"), true)["require"]["ranetrace/ranetrace-php"], "^");')
+          composer require "ranetrace/ranetrace-php:$lowest" --no-update --no-interaction
+          composer update --prefer-dist --no-interaction --no-scripts
+          composer show ranetrace/ranetrace-php | grep '^versions'
+
+      - name: Static analysis (PHPStan)
+        run: vendor/bin/phpstan analyse --no-progress
+
+      - name: Tests (Pest)
+        run: vendor/bin/pest --compact --exclude-testsuite=Browser
+
+  browser:
+    runs-on: ubuntu-24.04
+
+    name: Browser tests
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, dom, curl, libxml, fileinfo, intl, sockets
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: |
+          composer update --prefer-dist --no-interaction --no-scripts
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Tests (Pest)
+        run: vendor/bin/pest --compact --testsuite=Browser
