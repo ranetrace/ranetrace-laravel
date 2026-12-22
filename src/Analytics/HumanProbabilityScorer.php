@@ -232,7 +232,7 @@ class HumanProbabilityScorer
 
         // Check for suspicious Accept header values
         $acceptHeader = $request->header('accept');
-        if ($acceptHeader === '*/*') {
+        if ($acceptHeader === '*/*' && ! PageRequest::isLivewireNavigation($request)) {
             $this->reasons[] = 'Generic Accept header (*/*) typical of bots';
             $score -= 15;
         } elseif (empty($acceptHeader)) {

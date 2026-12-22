@@ -91,6 +91,21 @@ test('a browser on a less common platform scores what the same browser scores on
     ],
 ]);
 
+test('a page opened through wire:navigate scores what the same request with an HTML Accept header scores', function (): void {
+    $scoreOf = static function (array $headers): array {
+        $request = Illuminate\Http\Request::create('/', 'GET');
+        $request->headers->replace([...humanBrowserHeaders(), ...$headers]);
+
+        return HumanProbabilityScorer::score($request);
+    };
+
+    $page = $scoreOf([]);
+
+    expect($scoreOf(['Accept' => '*/*', 'X-Livewire-Navigate' => '1']))->toBe($page)
+        ->and($scoreOf(['X-Livewire-Navigate' => '1']))->toBe($page)
+        ->and($scoreOf(['Accept' => '*/*'])['score'])->toBe($page['score'] - 15);
+});
+
 test('it penalizes missing user agent', function (): void {
     $request = Illuminate\Http\Request::create('/', 'GET');
     $request->headers->remove('User-Agent');

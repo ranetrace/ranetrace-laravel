@@ -29,7 +29,23 @@ final class PageRequest
 
     public static function isForPage(Request $request): bool
     {
-        return ! self::isPartialRefresh($request) && self::namesHtml($request);
+        return ! self::isPartialRefresh($request)
+            && (self::namesHtml($request) || self::isLivewireNavigation($request));
+    }
+
+    /**
+     * Whether Livewire's `wire:navigate` fetches the page, which it does with
+     * a header of its own (empty in Livewire 3) and the `Accept` every plain
+     * `fetch()` sends. A press or hover that loads the page ahead of the click
+     * looks the same and counts too.
+     *
+     * Anyone can send the header, so it stands in for the HTML type and
+     * proves nothing else: such a request meets every other check, and gets
+     * the score it would get with an HTML type.
+     */
+    public static function isLivewireNavigation(Request $request): bool
+    {
+        return $request->headers->has('X-Livewire-Navigate') && $request->headers->get('Accept') === '*/*';
     }
 
     private static function isPartialRefresh(Request $request): bool

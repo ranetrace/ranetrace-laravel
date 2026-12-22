@@ -446,6 +446,59 @@ test('only a request for an HTML page is a visit', function (array $headers, boo
     'a type that only starts like HTML' => [['Accept' => 'text/html-fragment'], false],
 ]);
 
+test('a page opened through wire:navigate is a visit', function (array $headers): void {
+    Bus::fake();
+
+    visitFrom('203.0.113.7', ['Accept' => '*/*', 'X-Livewire-Navigate' => '1', ...$headers]);
+
+    Bus::assertDispatchedTimes(HandlePageVisitJob::class, 1);
+})->with([
+    // What headless Chrome 159 and macOS WebKit sent for a click on such a link.
+    'from Chrome' => [[
+        'User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+        'Sec-CH-UA' => '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+        'Sec-Fetch-Site' => 'same-origin',
+        'Sec-Fetch-Mode' => 'cors',
+        'Sec-Fetch-Dest' => 'empty',
+        'Accept-Encoding' => 'gzip, deflate, br, zstd',
+        'Referer' => 'https://example.com/',
+    ]],
+    'from Safari' => [[
+        'User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+        'Sec-Fetch-Site' => 'same-origin',
+        'Sec-Fetch-Mode' => 'cors',
+        'Sec-Fetch-Dest' => 'empty',
+        'Accept-Encoding' => 'gzip, deflate, br, zstd',
+        'Referer' => 'https://example.com/',
+    ]],
+    'from Livewire 3, which sends the header without a value' => [['X-Livewire-Navigate' => '']],
+]);
+
+test('the wire:navigate header stands in for the HTML one and for no other check', function (array $headers): void {
+    Bus::fake();
+    letEveryScoreThrough();
+
+    visitFrom('203.0.113.7', ['Accept' => '*/*', 'X-Livewire-Navigate' => '1', ...$headers]);
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+})->with([
+    'a bot user agent' => [['User-Agent' => 'Mozilla/5.0 (compatible; ExampleBot/1.0)']],
+    'a crawler user agent' => [['User-Agent' => 'Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)']],
+    'no Accept-Language header' => [['Accept-Language' => '']],
+    'a modern Chrome without client hints' => [['User-Agent' => chromeUserAgent(140)]],
+    'an Accept header for something else' => [['Accept' => 'application/json']],
+    'no Accept header' => [['Accept' => '']],
+    'a Livewire update' => [['X-Livewire' => '1']],
+]);
+
+test('a wire:navigate request that scores as a bot is not a visit', function (): void {
+    Bus::fake();
+
+    visitFrom('203.0.113.7', ['Accept' => '*/*', 'X-Livewire-Navigate' => '1', 'User-Agent' => 'SomeHttpClient/1.0 (no browser named here)']);
+
+    Bus::assertNotDispatched(HandlePageVisitJob::class);
+});
+
 test('a request the header checks refuse does not count towards the request frequency of its address', function (string $header, string $value): void {
     Bus::fake();
 
