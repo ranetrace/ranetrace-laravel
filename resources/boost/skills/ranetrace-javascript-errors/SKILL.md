@@ -35,7 +35,7 @@ The same directive also renders the website analytics human-verification beacon 
 
 ## What gets captured automatically
 
-- **Global errors** via `window.onerror`
+- **Global errors** via an `error` listener on `window`
 - **Unhandled promise rejections**
 - **Console errors** (optional, off by default)
 - **Breadcrumbs** for debugging context:
