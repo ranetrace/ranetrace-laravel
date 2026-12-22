@@ -389,7 +389,7 @@ test('a batch put back after a send that did not deliver it keeps its envelopes,
     expect(array_slice($buffered, 0, 2))->toBe($captured)
         ->and($buffered[2]['data']['event_name'])->toBe('captured during the send')
         ->and($buffered[2]['timestamp'])->toBe(now()->timestamp)
-        ->and($buffer->oldestTimestamp('events'))->toBe(now()->subMinutes(30)->timestamp);
+        ->and($buffer->summary('events')['oldest'])->toBe(now()->subMinutes(30)->timestamp);
 })->with([
     'a network error' => ['network'],
     'a server error' => [500],

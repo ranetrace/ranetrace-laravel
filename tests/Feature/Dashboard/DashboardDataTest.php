@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Cache\Events\CacheHit;
+use Illuminate\Cache\Events\CacheMissed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
@@ -86,7 +90,7 @@ test('a buffer left alone for hours is still reported as stalled, with its items
 
     expect($status['drain']['stalled'])->toBe(['events'])
         ->and($status['buffers']['features']['events'])->toBe(2)
-        ->and(now()->timestamp - $buffer->oldestTimestamp('events'))->toBe(2 * 3600);
+        ->and(now()->timestamp - $buffer->summary('events')['oldest'])->toBe(2 * 3600);
 });
 
 test('the Ranetrace log channel surface reports wired even when logging is disabled', function (): void {
@@ -139,6 +143,20 @@ test('the capacity of a buffer is reported as a number, whatever the environment
     'a numeric string' => ['10000', 10000],
     'blank' => ['', 5000],
 ]);
+
+test('the status reads each buffer once, since a read loads every item in it', function (): void {
+    app(RanetraceBatchBuffer::class)->addItem('events', ['event_name' => 'e1']);
+    $reads = [];
+    Event::listen(function (CacheHit|CacheMissed $event) use (&$reads): void {
+        if (str_starts_with($event->key, 'ranetrace:buffer:')) {
+            $reads[] = Str::afterLast($event->key, ':');
+        }
+    });
+
+    app(DashboardData::class)->collectStatus();
+
+    expect($reads)->toBe(RanetraceBatchBuffer::TYPES);
+});
 
 test('an enabled installation with no ingest key is unhealthy', function (): void {
     Config::set('ranetrace.key', null);

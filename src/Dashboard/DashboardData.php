@@ -191,14 +191,14 @@ class DashboardData
         $totalBuffered = 0;
         foreach ($features as $feature) {
             try {
-                $count = $this->buffer->count($feature);
+                $summary = $this->buffer->summary($feature);
             } catch (Throwable) {
-                $count = 0;
+                $summary = ['count' => 0, 'oldest' => null];
             }
-            $buffers[$feature] = $count;
-            $totalBuffered += $count;
+            $buffers[$feature] = $summary['count'];
+            $totalBuffered += $summary['count'];
+            $oldestItem[$feature] = $summary['oldest'];
             $lastBatch[$feature] = $this->readTimestamp(SendBatchToRanetraceJob::LAST_BATCH_PREFIX.$feature);
-            $oldestItem[$feature] = $this->getOldestBufferedTimestamp($feature);
         }
 
         $maxPerFeature = BatchConfig::maxBufferSize();
@@ -563,21 +563,6 @@ class DashboardData
             $value = BatchConfig::cacheStore()->get($key);
 
             return is_numeric($value) ? (int) $value : null;
-        } catch (Throwable) {
-            return null;
-        }
-    }
-
-    /**
-     * Get the timestamp of the oldest item currently buffered for a feature,
-     * or null when the buffer is empty or unreadable. Drives stalled detection:
-     * a buffer is only stalled once its oldest item has waited past the drain
-     * window, never the instant an item lands.
-     */
-    protected function getOldestBufferedTimestamp(string $feature): ?int
-    {
-        try {
-            return $this->buffer->oldestTimestamp($feature);
         } catch (Throwable) {
             return null;
         }

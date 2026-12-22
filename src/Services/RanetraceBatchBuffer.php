@@ -220,15 +220,6 @@ class RanetraceBatchBuffer
     }
 
     /**
-     * Timestamp of the oldest item currently buffered for a type, or null when
-     * the buffer is empty.
-     */
-    public function oldestTimestamp(string $type): ?int
-    {
-        return $this->summary($type)['oldest'];
-    }
-
-    /**
      * How many items a type's buffer holds and when its oldest one was
      * captured, null when it holds none. Each call reads the whole buffer, so
      * a caller that needs both asks once. The oldest timestamp lets the

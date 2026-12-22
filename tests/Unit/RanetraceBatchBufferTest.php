@@ -54,11 +54,7 @@ test('it can count items in the buffer', function (): void {
     expect($buffer->count('events'))->toBe(2);
 });
 
-test('oldestTimestamp returns null for an empty buffer', function (): void {
-    expect((new RanetraceBatchBuffer)->oldestTimestamp('events'))->toBeNull();
-});
-
-test('oldestTimestamp returns the first (oldest) buffered item timestamp', function (): void {
+test('the oldest timestamp of a buffer moves to the next item once the oldest is taken', function (): void {
     $buffer = new RanetraceBatchBuffer;
 
     $this->freezeTime();
@@ -68,11 +64,11 @@ test('oldestTimestamp returns the first (oldest) buffered item timestamp', funct
     $this->travel(30)->seconds();
     $buffer->addItem('events', ['event_name' => 'second']);
 
-    expect($buffer->oldestTimestamp('events'))->toBe($oldest);
+    expect($buffer->summary('events')['oldest'])->toBe($oldest);
 
     // Draining the oldest item promotes the next one to oldest (FIFO).
     $buffer->getItems('events', 1);
-    expect($buffer->oldestTimestamp('events'))->toBe($oldest + 30);
+    expect($buffer->summary('events')['oldest'])->toBe($oldest + 30);
 });
 
 test('summary answers the count and the oldest timestamp of a type from one read', function (): void {
@@ -380,7 +376,7 @@ test('a returned item still reports its capture time as the oldest timestamp', f
     $this->travel(30)->minutes();
     $buffer->returnItems('events', $buffer->getItems('events', 10));
 
-    expect($buffer->oldestTimestamp('events'))->toBe($capturedAt);
+    expect($buffer->summary('events')['oldest'])->toBe($capturedAt);
 });
 
 test('returned items keep their envelopes and go ahead of an item captured while they were out, in their original order', function (): void {
@@ -467,7 +463,7 @@ test('a buffer nothing writes to keeps its items', function (string $store, int 
     $this->travel($quietHours)->hours();
 
     expect($buffer->count('events'))->toBe(2)
-        ->and($buffer->oldestTimestamp('events'))->toBe($capturedAt)
+        ->and($buffer->summary('events')['oldest'])->toBe($capturedAt)
         ->and(array_column(array_column($buffer->getItems('events', 10), 'data'), 'event_name'))->toBe(['first', 'second']);
 })->with(['array', 'file'])->with([
     'two hours' => 2,
@@ -501,7 +497,7 @@ test('a returned item is kept however long ago it was captured or returned', fun
     $this->travel(30)->days();
 
     expect($buffer->count('events'))->toBe(1)
-        ->and($buffer->oldestTimestamp('events'))->toBe($capturedAt);
+        ->and($buffer->summary('events')['oldest'])->toBe($capturedAt);
 });
 
 test('an overflow that lasts longer than an hour is still logged only once', function (): void {
