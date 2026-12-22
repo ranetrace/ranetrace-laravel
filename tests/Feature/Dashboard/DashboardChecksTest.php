@@ -190,6 +190,18 @@ test('buffer capacity check flags an active overflow as a failure', function ():
     expect(runChecks()['buffer_capacity']->level)->toBe(CheckLevel::Fail);
 });
 
+test('buffer capacity check warns about a buffer near either of its limits', function (Closure $fill): void {
+    $fill();
+
+    $result = runChecks()['buffer_capacity'];
+
+    expect($result->level)->toBe(CheckLevel::Warn)
+        ->and($result->title)->toBe('Buffers near capacity: events');
+})->with([
+    'items' => [fillTheEventsBufferNearCapacity(...)],
+    'bytes' => [fillTheEventsBufferNearItsByteLimit(...)],
+]);
+
 test('queue worker check warns when a non-default queue is configured', function (): void {
     Config::set('ranetrace.batch.queue_name', 'ranetrace');
 

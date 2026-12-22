@@ -34,6 +34,42 @@ test('status reports unhealthy when a buffer is near its own capacity', function
         ->assertSuccessful();
 });
 
+test('a buffer near its size in bytes is named, with how full it is by that limit', function (): void {
+    fillTheEventsBufferNearItsByteLimit();
+
+    expect(statusOutput())
+        ->toContain('✗ Overall status: issues detected')
+        ->toContain('Max per feature: 5000 items or 6 MB')
+        ->toMatch('/✗ events +8 items \[█{16}░{4}\]  80%\n/u')
+        ->toContain('• Buffers approaching capacity, data may be dropped: events');
+});
+
+test('a buffer that is dropping items is named in the text and in --json', function (): void {
+    overflowTheEventsBuffer();
+
+    $output = statusOutput();
+
+    expect($output)
+        ->toContain('✗ Overall status: issues detected')
+        ->toContain("! Buffer full, dropping the oldest items: events\n  Data is lost until a batch is sent and makes room.\n\n")
+        ->toContain('• Buffers full, the oldest items are being dropped: events')
+        ->toContain('• ranetrace:work is scheduled every minute. Check for a paused feature above')
+        ->not->toContain('Buffers approaching capacity')
+        ->and(statusJson()['buffers'])->toMatchArray(['overflowing' => ['events']]);
+});
+
+test('a full buffer and one that is nearly full are each named on their own line, with the advice once', function (): void {
+    overflowTheEventsBuffer();
+    app(RanetraceBatchBuffer::class)->addItems('logs', array_fill(0, 8, ['message' => 'line']));
+
+    $output = statusOutput();
+
+    expect($output)
+        ->toContain('• Buffers full, the oldest items are being dropped: events')
+        ->toContain('• Buffers approaching capacity, data may be dropped: logs')
+        ->and(mb_substr_count($output, '• '))->toBe(3);
+});
+
 test('status warns about a stalled drain when buffered items wait past the drain window', function (): void {
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem('events', ['event_name' => 'e1']);
@@ -233,7 +269,7 @@ test('the status output has no all-caps words besides acronyms', function (): vo
     $healthy = statusOutput();
 
     Config::set('ranetrace.key', null);
-    fillTheEventsBufferNearCapacity();
+    overflowTheEventsBuffer();
     $pauseManager = app(RanetracePauseManager::class);
     $pauseManager->setGlobalPause(900, '401');
     $pauseManager->setFeaturePause('errors', 900, '429');

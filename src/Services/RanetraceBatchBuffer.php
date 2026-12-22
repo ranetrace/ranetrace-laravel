@@ -243,9 +243,10 @@ class RanetraceBatchBuffer
     }
 
     /**
-     * How many items a type's buffer holds and when its oldest one was
-     * captured, null when it holds none. Each call reads the whole buffer, so
-     * a caller that needs both asks once. The oldest timestamp lets the
+     * How many items a type's buffer holds, the bytes it counts towards
+     * MAX_BUFFER_BYTES, and when its oldest item was captured, null when it
+     * holds none. Each call reads the whole buffer, so a caller that needs
+     * more than one of these asks once. The oldest timestamp lets the
      * dashboard tell a buffer that is waiting for its next drain apart from one
      * that is stalled.
      *
@@ -253,7 +254,7 @@ class RanetraceBatchBuffer
      * (one per type at a time) returns what it took to the head, which is older
      * than anything still buffered, so the first item is always the oldest.
      *
-     * @return array{count: int, oldest: ?int}
+     * @return array{count: int, bytes: int, oldest: ?int}
      */
     public function summary(string $type): array
     {
@@ -262,8 +263,18 @@ class RanetraceBatchBuffer
 
         return [
             'count' => count($buffer),
+            'bytes' => $this->bytesOf($this->measure($buffer)),
             'oldest' => is_numeric($oldest) ? (int) $oldest : null,
         ];
+    }
+
+    /**
+     * Whether a type's buffer dropped items and no drain has brought it below
+     * its limits since.
+     */
+    public function isOverflowing(string $type): bool
+    {
+        return (bool) $this->store()->get($this->getCacheKey($type).':overflow', false);
     }
 
     /**

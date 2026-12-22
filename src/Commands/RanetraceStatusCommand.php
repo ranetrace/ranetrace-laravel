@@ -8,6 +8,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Route;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
+use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\ReportingDiagnosis;
 use Ranetrace\Laravel\Support\ReportingState;
@@ -148,13 +149,11 @@ class RanetraceStatusCommand extends Command
         $this->line('<fg=cyan>Buffer status</>');
         $this->line('─────────────────────────────────────────────────────────────');
         $this->line('Total items: '.$status['buffers']['total']);
-        $this->line('Max per feature: '.$status['buffers']['max_per_feature']);
+        $this->line(sprintf('Max per feature: %d items or %s MB', $status['buffers']['max_per_feature'], round(RanetraceBatchBuffer::MAX_BUFFER_BYTES / 1_000_000, 1)));
         $this->newLine();
 
         foreach ($status['buffers']['features'] as $feature => $count) {
-            $percentage = $status['buffers']['max_per_feature'] > 0
-                ? ($count / $status['buffers']['max_per_feature']) * 100
-                : 0;
+            $percentage = DashboardData::bufferFill($status, $feature) * 100;
 
             $bar = $this->createProgressBar($percentage);
 
@@ -180,6 +179,12 @@ class RanetraceStatusCommand extends Command
             ));
         }
         $this->newLine();
+
+        if (! empty($status['buffers']['overflowing'])) {
+            $this->warn('! Buffer full, dropping the oldest items: '.implode(', ', $status['buffers']['overflowing']));
+            $this->line('  Data is lost until a batch is sent and makes room.');
+            $this->newLine();
+        }
 
         // Drain warning: buffers holding items with no recent batch send
         if (! empty($status['drain']['stalled'])) {
@@ -230,15 +235,20 @@ class RanetraceStatusCommand extends Command
                 $this->line('• Run: php artisan ranetrace:pause-clear --global');
             }
 
-            $nearCapacity = array_keys(array_filter(
-                $status['buffers']['features'],
-                fn (int $count): bool => $count >= $status['buffers']['max_per_feature'] * DashboardData::NEAR_CAPACITY_RATIO
-            ));
+            $overflowing = $status['buffers']['overflowing'];
+            if (! empty($overflowing)) {
+                $this->line('• Buffers full, the oldest items are being dropped: '.implode(', ', $overflowing));
+            }
+
+            $nearCapacity = array_diff(DashboardData::buffersNearCapacity($status), $overflowing);
             if (! empty($nearCapacity)) {
                 $this->line('• Buffers approaching capacity, data may be dropped: '.implode(', ', $nearCapacity));
+            }
 
+            $fillingUp = [...$overflowing, ...$nearCapacity];
+            if (! empty($fillingUp)) {
                 $isAnsweredByDrainLine = ! empty($status['drain']['stalled'])
-                    || array_diff($nearCapacity, $status['drain']['paused_stalled']) === [];
+                    || array_diff($fillingUp, $status['drain']['paused_stalled']) === [];
 
                 $advice = $this->nearCapacityAdvice($status['schedule'], $workerSchedule, $isAnsweredByDrainLine);
                 if ($advice !== null) {
@@ -474,10 +484,10 @@ class RanetraceStatusCommand extends Command
     }
 
     /**
-     * The Recommendations line under a buffer near capacity, or null when
-     * another line already says what to do: the stalled-drain advice, the
-     * paused-and-not-sending line when it covers every buffer near capacity,
-     * or the recommendation of a schedule warning.
+     * The Recommendations line under the buffers that are full or near
+     * capacity, or null when another line already says what to do: the
+     * stalled-drain advice, the paused-and-not-sending line when it covers
+     * every one of those buffers, or the recommendation of a schedule warning.
      *
      * @param  ScheduleAnswer|null  $schedule
      */

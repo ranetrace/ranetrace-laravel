@@ -71,7 +71,7 @@ test('the oldest timestamp of a buffer moves to the next item once the oldest is
     expect($buffer->summary('events')['oldest'])->toBe($oldest + 30);
 });
 
-test('summary answers the count and the oldest timestamp of a type from one read', function (): void {
+test('summary answers the count, the size and the oldest timestamp of a type from one read', function (): void {
     $buffer = new RanetraceBatchBuffer;
 
     $this->freezeTime();
@@ -85,12 +85,17 @@ test('summary answers the count and the oldest timestamp of a type from one read
         $reads += $event->key === 'ranetrace:buffer:events' ? 1 : 0;
     });
 
-    expect($buffer->summary('events'))->toBe(['count' => 2, 'oldest' => $oldest])
-        ->and($reads)->toBe(1);
+    $bytes = mb_strlen(serialize(Cache::get('ranetrace:buffer:events')), '8bit');
+    $reads = 0;
+    $summary = $buffer->summary('events');
+
+    expect($reads)->toBe(1)
+        ->and($summary)->toMatchArray(['count' => 2, 'oldest' => $oldest])
+        ->and($summary['bytes'])->toBeGreaterThanOrEqual($bytes)->toBeLessThan($bytes + 100);
 });
 
 test('summary of an empty buffer has no oldest timestamp', function (): void {
-    expect((new RanetraceBatchBuffer)->summary('events'))->toBe(['count' => 0, 'oldest' => null]);
+    expect((new RanetraceBatchBuffer)->summary('events'))->toBe(['count' => 0, 'bytes' => 0, 'oldest' => null]);
 });
 
 test('it can clear all items for a type', function (): void {

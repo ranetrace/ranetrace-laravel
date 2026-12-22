@@ -21,7 +21,7 @@ test('collectStatus returns the canonical status structure', function (): void {
         ->toHaveKeys(['healthy', 'timestamp', 'pauses', 'buffers', 'drain', 'failed_jobs_last_24h', 'config'])
         ->and($status['healthy'])->toBeTrue()
         ->and($status['pauses'])->toHaveKeys(['global', 'features'])
-        ->and($status['buffers'])->toHaveKeys(['total', 'max_per_feature', 'features'])
+        ->and($status['buffers'])->toHaveKeys(['total', 'max_per_feature', 'features', 'bytes', 'overflowing'])
         ->and($status['buffers']['features'])->toHaveKeys(RanetraceBatchBuffer::TYPES)
         ->and($status['drain'])->toHaveKeys(['last_batch', 'stalled', 'paused_stalled'])
         ->and($status['config'])->toHaveKeys(['enabled', 'api_key_configured', 'cache_driver', 'queue_name', 'queue_landing', 'queue_connection'])
@@ -148,7 +148,7 @@ test('the status reads each buffer once, since a read loads every item in it', f
     app(RanetraceBatchBuffer::class)->addItem('events', ['event_name' => 'e1']);
     $reads = [];
     Event::listen(function (CacheHit|CacheMissed $event) use (&$reads): void {
-        if (str_starts_with($event->key, 'ranetrace:buffer:')) {
+        if (str_starts_with($event->key, 'ranetrace:buffer:') && ! str_ends_with($event->key, ':overflow')) {
             $reads[] = Str::afterLast($event->key, ':');
         }
     });
@@ -156,6 +156,76 @@ test('the status reads each buffer once, since a read loads every item in it', f
     app(DashboardData::class)->collectStatus();
 
     expect($reads)->toBe(RanetraceBatchBuffer::TYPES);
+});
+
+test('the status carries the size of each buffer in bytes, also of items an older version stored without one', function (): void {
+    app(RanetraceBatchBuffer::class)->addItem('events', ['blob' => str_repeat('a', 5000)]);
+    Cache::store('array')->forever('ranetrace:buffer:logs', [['id' => 'id', 'data' => ['message' => str_repeat('b', 7000)], 'timestamp' => now()->timestamp]]);
+
+    $bytes = app(DashboardData::class)->collectStatus()['buffers']['bytes'];
+
+    expect(array_keys($bytes))->toBe(RanetraceBatchBuffer::TYPES)
+        ->and($bytes['events'])->toBeGreaterThan(5000)->toBeLessThan(5500)
+        ->and($bytes['logs'])->toBeGreaterThan(7000)->toBeLessThan(7500)
+        ->and($bytes['errors'])->toBe(0);
+});
+
+test('a buffer at 80 percent of either limit makes the installation unhealthy', function (Closure $fill): void {
+    $fill();
+
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['healthy'])->toBeFalse()
+        ->and(DashboardData::buffersNearCapacity($status))->toBe(['events'])
+        ->and($status['buffers']['overflowing'])->toBe([]);
+})->with([
+    'items' => [fillTheEventsBufferNearCapacity(...)],
+    'bytes' => [fillTheEventsBufferNearItsByteLimit(...)],
+]);
+
+test('a buffer just under 80 percent of its size in bytes is healthy', function (): void {
+    $under = (int) (RanetraceBatchBuffer::MAX_BUFFER_BYTES * DashboardData::NEAR_CAPACITY_RATIO) - 1000;
+    app(RanetraceBatchBuffer::class)->addItem('events', ['blob' => str_repeat('a', $under)]);
+
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['healthy'])->toBeTrue()
+        ->and(DashboardData::buffersNearCapacity($status))->toBe([]);
+});
+
+test('a buffer that dropped items makes the installation unhealthy until a drain makes room', function (): void {
+    overflowTheEventsBuffer();
+
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['buffers']['overflowing'])->toBe(['events'])
+        ->and($status['healthy'])->toBeFalse();
+
+    app(RanetraceBatchBuffer::class)->getItems('events', 5);
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['buffers']['overflowing'])->toBe([])
+        ->and($status['healthy'])->toBeTrue();
+});
+
+test('an overflow makes the installation unhealthy however few items are left', function (): void {
+    // One item over the size limit empties the buffer, so its flag is all that says so.
+    app(RanetraceBatchBuffer::class)->addItem('events', ['blob' => str_repeat('a', RanetraceBatchBuffer::MAX_BUFFER_BYTES)]);
+
+    $status = app(DashboardData::class)->collectStatus();
+
+    expect($status['buffers']['features']['events'])->toBe(0)
+        ->and($status['buffers']['overflowing'])->toBe(['events'])
+        ->and($status['healthy'])->toBeFalse();
+});
+
+test('a cache store that cannot be read reports no overflow and does not throw', function (): void {
+    useBatchCacheStoreThatThrows();
+
+    $buffers = app(DashboardData::class)->collectStatus()['buffers'];
+
+    expect($buffers['overflowing'])->toBe([])
+        ->and($buffers['bytes'])->toBe(array_fill_keys(RanetraceBatchBuffer::TYPES, 0));
 });
 
 test('an enabled installation with no ingest key is unhealthy', function (): void {

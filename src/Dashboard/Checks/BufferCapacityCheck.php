@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Dashboard\Checks;
 
 use Ranetrace\Laravel\Dashboard\DashboardData;
-use Ranetrace\Laravel\Support\BatchConfig;
-use Throwable;
 
 /**
  * Buffers at/over capacity, or with an active overflow flag, mean data is being
@@ -15,18 +13,9 @@ use Throwable;
  */
 class BufferCapacityCheck implements Check
 {
-    /**
-     * Buffer cache-key prefix and the per-feature overflow flag suffix, mirroring
-     * RanetraceBatchBuffer's own keys.
-     */
-    protected const string BUFFER_PREFIX = 'ranetrace:buffer:';
-
     public function run(array $status): CheckResult
     {
-        $buffers = $status['buffers']['features'] ?? [];
-        $max = (int) ($status['buffers']['max_per_feature'] ?? 0);
-
-        $overflowing = $this->overflowingFeatures(array_keys($buffers));
+        $overflowing = $status['buffers']['overflowing'] ?? [];
         if (! empty($overflowing)) {
             return CheckResult::fail(
                 'buffer_capacity',
@@ -35,13 +24,7 @@ class BufferCapacityCheck implements Check
             );
         }
 
-        $near = [];
-        foreach ($buffers as $feature => $count) {
-            if ($max > 0 && (int) $count >= $max * DashboardData::NEAR_CAPACITY_RATIO) {
-                $near[] = $feature;
-            }
-        }
-
+        $near = DashboardData::buffersNearCapacity($status);
         if (! empty($near)) {
             return CheckResult::warn(
                 'buffer_capacity',
@@ -51,26 +34,5 @@ class BufferCapacityCheck implements Check
         }
 
         return CheckResult::pass('buffer_capacity', 'Buffers have headroom');
-    }
-
-    /**
-     * Features whose overflow flag is currently set. Reads are defensive: a
-     * cache failure yields an empty list rather than throwing.
-     *
-     * @param  array<int, string>  $features
-     * @return array<int, string>
-     */
-    protected function overflowingFeatures(array $features): array
-    {
-        try {
-            $store = BatchConfig::cacheStore();
-
-            return array_values(array_filter(
-                $features,
-                fn (string $feature): bool => (bool) $store->get(self::BUFFER_PREFIX.$feature.':overflow', false)
-            ));
-        } catch (Throwable) {
-            return [];
-        }
     }
 }

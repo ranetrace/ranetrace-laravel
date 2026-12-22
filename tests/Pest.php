@@ -440,6 +440,28 @@ function fillTheEventsBufferNearCapacity(): void
 }
 
 /**
+ * Fill the events buffer to 80 percent of its size in bytes with a few large
+ * items.
+ */
+function fillTheEventsBufferNearItsByteLimit(): void
+{
+    $itemBytes = (int) (RanetraceBatchBuffer::MAX_BUFFER_BYTES * DashboardData::NEAR_CAPACITY_RATIO / 8);
+
+    app(RanetraceBatchBuffer::class)->addItems('events', array_fill(0, 8, ['blob' => str_repeat('a', $itemBytes)]));
+}
+
+/**
+ * Put one item more in the events buffer than it holds, so its oldest is
+ * dropped.
+ */
+function overflowTheEventsBuffer(): void
+{
+    Config::set('ranetrace.batch.max_buffer_size', 10);
+
+    app(RanetraceBatchBuffer::class)->addItems('events', array_fill(0, 11, ['event_name' => 'e1']));
+}
+
+/**
  * Record a successful events batch this many seconds ago.
  */
 function recordEventsBatchSecondsAgo(int $seconds): void

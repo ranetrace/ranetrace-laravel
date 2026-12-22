@@ -68,8 +68,8 @@ class DashboardData
     public const int PAUSED_DRAIN_GRACE_SECONDS = 2 * ResponsePolicy::PAUSE_SECONDS;
 
     /**
-     * Fraction of a buffer's max size at which it is considered "near capacity".
-     * Drives both the overall health flag and the recommendations output.
+     * Fraction of either limit of a buffer, its number of items or its size in
+     * bytes, at which it is considered "near capacity".
      */
     public const float NEAR_CAPACITY_RATIO = 0.8;
 
@@ -149,6 +149,35 @@ class DashboardData
     }
 
     /**
+     * How full a buffer is, from 0 to 1, by the limit it is closest to.
+     *
+     * @param  array<string, mixed>  $status  A `collectStatus()` array.
+     */
+    public static function bufferFill(array $status, string $feature): float
+    {
+        $maxItems = (int) ($status['buffers']['max_per_feature'] ?? 0);
+
+        return max(
+            $maxItems > 0 ? ($status['buffers']['features'][$feature] ?? 0) / $maxItems : 0,
+            ($status['buffers']['bytes'][$feature] ?? 0) / RanetraceBatchBuffer::MAX_BUFFER_BYTES,
+        );
+    }
+
+    /**
+     * The features whose buffer is near capacity.
+     *
+     * @param  array<string, mixed>  $status  A `collectStatus()` array.
+     * @return list<string>
+     */
+    public static function buffersNearCapacity(array $status): array
+    {
+        return array_values(array_filter(
+            array_keys($status['buffers']['features'] ?? []),
+            fn (string $feature): bool => self::bufferFill($status, $feature) >= self::NEAR_CAPACITY_RATIO,
+        ));
+    }
+
+    /**
      * Collect all status information.
      *
      * All cache/database reads degrade gracefully: the status surface is a
@@ -160,6 +189,11 @@ class DashboardData
      * `queue_landing` is the queue it is pushed to, null for the default
      * queue of `queue_connection`, and `queue_connection` is always a
      * connection name.
+     *
+     * In `buffers`, `features` holds the number of items per feature and
+     * `bytes` their size, each with a limit of its own. `overflowing` lists the
+     * features whose buffer dropped items and has not been drained below its
+     * limits since.
      *
      * In `drain`, `stalled` lists the features whose items wait too long while
      * they are not paused, a sign of the schedule or the queue worker, and
@@ -195,6 +229,7 @@ class DashboardData
 
         // Get buffer sizes, last-drain timestamps, and oldest buffered-item ages
         $buffers = [];
+        $bufferBytes = [];
         $lastBatch = [];
         $oldestItem = [];
         $totalBuffered = 0;
@@ -202,15 +237,24 @@ class DashboardData
             try {
                 $summary = $this->buffer->summary($feature);
             } catch (Throwable) {
-                $summary = ['count' => 0, 'oldest' => null];
+                $summary = ['count' => 0, 'bytes' => 0, 'oldest' => null];
             }
             $buffers[$feature] = $summary['count'];
+            $bufferBytes[$feature] = $summary['bytes'];
             $totalBuffered += $summary['count'];
             $oldestItem[$feature] = $summary['oldest'];
             $lastBatch[$feature] = $this->readTimestamp(SendBatchToRanetraceJob::LAST_BATCH_PREFIX.$feature);
         }
 
-        $maxPerFeature = BatchConfig::maxBufferSize();
+        $overflowingFeatures = array_values(array_filter($features, $this->isOverflowing(...)));
+
+        $bufferStatus = [
+            'total' => $totalBuffered,
+            'max_per_feature' => BatchConfig::maxBufferSize(),
+            'features' => $buffers,
+            'bytes' => $bufferBytes,
+            'overflowing' => $overflowingFeatures,
+        ];
 
         // Detect drain-stalled buffers. A buffer is stalled only when it holds an
         // item that has genuinely waited too long: the oldest item is older than
@@ -252,22 +296,18 @@ class DashboardData
         $isEnabled = SwitchConfig::isOn('ranetrace.enabled');
         $isApiKeyConfigured = CoreConfig::hasIngestKey();
 
-        // Overall health: an enabled installation has an ingest key (without one
-        // nothing is captured or sent), no single buffer is near
-        // its own capacity, no drain is stalled, it is not globally paused, and
-        // few jobs failed. A disabled installation needs no key, since nothing
-        // new is captured, but a stalled drain counts there too: the worker
-        // still sends what was captured before it was switched off.
-        $anyBufferNearCapacity = array_any(
-            $buffers,
-            fn (int $count): bool => $count >= $maxPerFeature * self::NEAR_CAPACITY_RATIO
-        );
-
         $batchJob = BatchConfig::jobAsDispatched('ranetrace.batch');
 
+        // Overall health: an enabled installation has an ingest key (without one
+        // nothing is captured or sent), no single buffer is near its own
+        // capacity or dropping items, no drain is stalled, it is not globally
+        // paused, and few jobs failed. A disabled installation needs no key,
+        // since nothing new is captured, but a stalled drain counts there too:
+        // the worker still sends what was captured before it was switched off.
         $healthy = (! $isEnabled || $isApiKeyConfigured)
             && ! $isGloballyPaused
-            && ! $anyBufferNearCapacity
+            && self::buffersNearCapacity(['buffers' => $bufferStatus]) === []
+            && $overflowingFeatures === []
             && $stalledFeatures === []
             && $pausedStalledFeatures === []
             && $failedJobsCount < 10;
@@ -279,11 +319,7 @@ class DashboardData
                 'global' => $globalPause,
                 'features' => $featurePauses,
             ],
-            'buffers' => [
-                'total' => $totalBuffered,
-                'max_per_feature' => $maxPerFeature,
-                'features' => $buffers,
-            ],
+            'buffers' => $bufferStatus,
             'drain' => [
                 'last_batch' => $lastBatch,
                 'stalled' => $stalledFeatures,
@@ -556,6 +592,19 @@ class DashboardData
         }
 
         return $lastBatch === null || ($now - $lastBatch) > $window;
+    }
+
+    /**
+     * {@see RanetraceBatchBuffer::isOverflowing()}, or false when the store
+     * cannot be read.
+     */
+    protected function isOverflowing(string $feature): bool
+    {
+        try {
+            return $this->buffer->isOverflowing($feature);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /**
