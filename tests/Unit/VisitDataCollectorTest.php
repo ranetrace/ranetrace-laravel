@@ -263,6 +263,20 @@ test('it cuts a referrer that only passes its limit once its secrets are redacte
         ->and($data['referrer'])->not->toContain('token=x');
 });
 
+test('it redacts a secret in a campaign parameter before cutting it', function (string $value, string $expected): void {
+    $request = Request::create('/', 'GET', ['utm_source' => $value]);
+    $request->headers->set('User-Agent', 'Test Browser');
+    $request->server->set('REMOTE_ADDR', '127.0.0.1');
+
+    expect(VisitDataCollector::collect($request)['utm_source'])->toBe($expected);
+})->with([
+    'a credential-prefixed token' => ['sk_live_51HxYzAbCdEfGhIjKlMn', '[REDACTED]'],
+    // Cut first, the token would end five characters in and no longer be
+    // recognised as one.
+    'a token the cut falls inside of' => [str_repeat('a', 241).' sk_live_51HxYzAbCdEfGhIjKlMn', str_repeat('a', 241).' [REDACTED]'],
+    'an ordinary campaign' => ['Summer sale 2026 / 20% off', 'Summer sale 2026 / 20% off'],
+]);
+
 test('it includes timestamp in ISO format', function (): void {
     $request = Request::create('/', 'GET');
     $request->headers->set('User-Agent', 'Test Browser');

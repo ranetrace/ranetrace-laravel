@@ -9,6 +9,7 @@ use Ranetrace\Laravel\Support\Core;
 use Ranetrace\Laravel\Utilities\RouteSecretResolver;
 use Ranetrace\Php\Support\BrowserIdentity;
 use Ranetrace\Php\Support\DeviceType;
+use Ranetrace\Php\Support\SecretScrubber;
 use Ranetrace\Php\Support\StringLimit;
 use Ranetrace\Php\Support\Utf8;
 
@@ -115,11 +116,11 @@ class VisitDataCollector
             'device_type' => DeviceType::fromUserAgent($userAgent)?->value,
             'browser_name' => self::detectBrowser($userAgent),
 
-            'utm_source' => self::campaignParameter($request, 'utm_source'),
-            'utm_medium' => self::campaignParameter($request, 'utm_medium'),
-            'utm_campaign' => self::campaignParameter($request, 'utm_campaign'),
-            'utm_content' => self::campaignParameter($request, 'utm_content'),
-            'utm_term' => self::campaignParameter($request, 'utm_term'),
+            'utm_source' => self::campaignParameter($request, 'utm_source', $scrubber),
+            'utm_medium' => self::campaignParameter($request, 'utm_medium', $scrubber),
+            'utm_campaign' => self::campaignParameter($request, 'utm_campaign', $scrubber),
+            'utm_content' => self::campaignParameter($request, 'utm_content', $scrubber),
+            'utm_term' => self::campaignParameter($request, 'utm_term', $scrubber),
 
             'country_code' => self::countryCode($request),
 
@@ -145,18 +146,18 @@ class VisitDataCollector
     }
 
     /**
-     * Read a campaign parameter as a bounded string.
+     * Read a campaign parameter as a scrubbed, bounded string.
      *
      * Query parameters are visitor-controlled: `?utm_source[]=x` yields an
      * array and the value is otherwise unbounded, while the backend refuses
      * an item that violates the schema, losing the visit. Anything that is not
      * a string is dropped rather than shipped.
      */
-    protected static function campaignParameter(Request $request, string $key): ?string
+    protected static function campaignParameter(Request $request, string $key, SecretScrubber $scrubber): ?string
     {
         $value = $request->query($key);
 
-        return is_string($value) ? StringLimit::cut(Utf8::repair($value), self::MAX_UTM_LENGTH) : null;
+        return is_string($value) ? self::cut($scrubber->scrubDeep(Utf8::repair($value)), self::MAX_UTM_LENGTH) : null;
     }
 
     /**
