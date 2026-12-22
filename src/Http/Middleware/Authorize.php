@@ -19,9 +19,8 @@ use Throwable;
  * `viewRanetrace` gate is the single decision point: default-deny everywhere
  * except `local` until the host explicitly grants access.
  *
- * On denial it returns a friendly, CSP-clean page explaining how to grant
- * access (define `viewRanetrace` in AppServiceProvider::boot()) rather than a
- * bare 403. This leaks nothing: it's the same advice as the docs.
+ * On denial it returns a CSP-clean 403 page that only says the visitor has no
+ * access, and nothing about how the gate works.
  */
 class Authorize
 {
