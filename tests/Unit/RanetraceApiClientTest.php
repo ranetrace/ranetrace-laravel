@@ -103,15 +103,14 @@ test('it sends page visit batch to analytics endpoint', function (): void {
 
 test('it returns success on successful response', function (): void {
     Http::fake([
-        '*' => Http::response(['success' => true, 'received' => 1, 'processed' => 1], 200),
+        '*' => Http::response(['success' => true, 'items' => ['received' => 1, 'processed' => 1]], 200),
     ]);
 
     $client = new RanetraceApiClient('test-key');
     $result = $client->sendBatchOfType('errors', [['message' => 'Test']]);
 
     expect($result['success'])->toBeTrue();
-    expect($result['data']['received'])->toBe(1);
-    expect($result['data']['processed'])->toBe(1);
+    expect($result['data']['items'])->toBe(['received' => 1, 'processed' => 1]);
 });
 
 test('it returns error when api key is missing', function (): void {

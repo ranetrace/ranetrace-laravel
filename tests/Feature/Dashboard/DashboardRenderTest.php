@@ -97,6 +97,12 @@ test('the dashboard surfaces live state: a pause and a stalled buffer', function
         ->toContain('Drain stalled'); // buffered item overdue, never drained
 });
 
+test('the dashboard says a pause came from answers that are not the API\'s', function (): void {
+    app(RanetracePauseManager::class)->setFeaturePause('events', 900, 'unrecognised');
+
+    $this->get('/ranetrace')->assertOk()->assertSee('The answers did not come from the Ranetrace API');
+});
+
 test('a feature paused and not sending gets the paused note, without the hint about the worker', function (): void {
     $this->freezeTime();
     app(RanetraceBatchBuffer::class)->addItem('events', ['event_name' => 'e1']);

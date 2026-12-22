@@ -51,8 +51,7 @@ test('batch job sends multiple items in one request', function (): void {
     Http::fake([
         'api.ranetrace.com/*' => Http::response([
             'success' => true,
-            'received' => 3,
-            'processed' => 3,
+            'items' => ['received' => 3, 'processed' => 3],
         ], 200),
     ]);
 
@@ -103,8 +102,7 @@ test('a batch holds at most 1000 items and leaves the rest in the buffer', funct
     Http::fake([
         'api.ranetrace.com/*' => Http::response([
             'success' => true,
-            'received' => 1000,
-            'processed' => 1000,
+            'items' => ['received' => 1000, 'processed' => 1000],
         ], 200),
     ]);
 

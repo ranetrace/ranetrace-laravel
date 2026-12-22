@@ -7,6 +7,7 @@ namespace Ranetrace\Laravel\Commands;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
+use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\InternalLogger;
@@ -203,6 +204,7 @@ class RanetracePauseClearCommand extends Command
             '422' => $this->line('  • The request body was rejected as malformed, which indicates a client bug. The wrapper key is missing, its value is not a list, or the list is empty. Check recent changes to how batches are sent'),
             '429' => $this->line('  • Rate limited: reduce the batch frequency or raise the rate limit with the API provider'),
             '500' => $this->line("  • Ranetrace backend error: check the backend API's health and logs"),
+            SendBatchToRanetraceJob::UNRECOGNISED => $this->line('  • The answers did not come from the Ranetrace API: check RANETRACE_BASE_URL and any proxy in between'),
             default => $this->line('  • Check ranetrace_internal logs for more details'),
         };
 

@@ -592,6 +592,7 @@ class RanetraceStatusCommand extends Command
             '422' => 'Request body rejected as malformed: client bug, investigate',
             '500' => 'Ranetrace backend error: check backend health',
             '403' => 'Subscription or permission issue: check your subscription and permissions',
+            SendBatchToRanetraceJob::UNRECOGNISED => 'The answers did not come from the Ranetrace API: check RANETRACE_BASE_URL and any proxy in between',
             default => null,
         };
     }

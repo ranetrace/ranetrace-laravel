@@ -77,6 +77,7 @@ test('--feature ends with the troubleshooting tip for the pause reason', functio
     '422' => ['422', 'The request body was rejected as malformed, which indicates a client bug. The wrapper key is missing, its value is not a list, or the list is empty. Check recent changes to how batches are sent'],
     '429' => ['429', 'Rate limited: reduce the batch frequency or raise the rate limit with the API provider'],
     '500' => ['500', "Ranetrace backend error: check the backend API's health and logs"],
+    'a 200 that is not the API\'s' => ['unrecognised', 'The answers did not come from the Ranetrace API: check RANETRACE_BASE_URL and any proxy in between'],
     'an unknown reason' => ['418', 'Check ranetrace_internal logs for more details'],
 ]);
 

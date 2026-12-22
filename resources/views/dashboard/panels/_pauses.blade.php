@@ -6,6 +6,7 @@
         '422' => 'Request body rejected as malformed: client bug, investigate',
         '429' => 'Rate limited, auto-resumes',
         '500' => 'Ranetrace backend error',
+        \Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob::UNRECOGNISED => 'The answers did not come from the Ranetrace API',
     ];
     $global = $status['pauses']['global'] ?? null;
     $featurePauses = array_filter($status['pauses']['features'] ?? [], fn ($p): bool => $p !== null);

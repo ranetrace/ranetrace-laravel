@@ -54,7 +54,7 @@ function contractSentBatchRequest(string $type): Request
 {
     Cache::store('array')->flush();
 
-    Http::fake(['api.ranetrace.com/*' => Http::response(['success' => true], 200)]);
+    fakeAcceptingApi();
 
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem($type, WireContract::item($type)['examples']['minimal']);

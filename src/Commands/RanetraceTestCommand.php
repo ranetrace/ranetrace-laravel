@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Commands;
 
 use Illuminate\Console\Command;
+use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Ranetrace;
 use Ranetrace\Laravel\Services\RanetraceTestRun;
 use Ranetrace\Laravel\Support\BatchConfig;
@@ -295,7 +296,12 @@ class RanetraceTestCommand extends Command
             }
 
             foreach ($lifted as $index => $pause) {
-                $this->line(self::row($index === 0 ? 'Lifted' : '', TestResult::liftedPauseLine($pause['scope'], $pause['reason'])));
+                // The line reads "after a" and the reason, which is a status for most.
+                $reason = $pause['reason'] === SendBatchToRanetraceJob::UNRECOGNISED
+                    ? '200 that did not come from the Ranetrace API'
+                    : $pause['reason'];
+
+                $this->line(self::row($index === 0 ? 'Lifted' : '', TestResult::liftedPauseLine($pause['scope'], $reason)));
             }
         } catch (Throwable $e) {
             InternalLogger::error('The test round trip failed', ['exception' => $e->getMessage()]);

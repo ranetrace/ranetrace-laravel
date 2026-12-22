@@ -141,6 +141,7 @@ test('a feature paused alone shows the guidance for its reason under its row', f
     '413' => ['413', 'Payload too large: client bug, investigate'],
     '422' => ['422', 'Request body rejected as malformed: client bug, investigate'],
     '500' => ['500', 'Ranetrace backend error: check backend health'],
+    'a 200 that is not the API\'s' => ['unrecognised', 'The answers did not come from the Ranetrace API: check RANETRACE_BASE_URL and any proxy in between'],
     '403' => ['403', 'Subscription or permission issue: check your subscription and permissions'],
 ]);
 

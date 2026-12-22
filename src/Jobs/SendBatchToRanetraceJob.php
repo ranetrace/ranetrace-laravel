@@ -36,6 +36,11 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     public const string LAST_BATCH_PREFIX = 'ranetrace:last_batch:';
 
     /**
+     * The reason of a pause after a 200 that did not come from the API.
+     */
+    public const string UNRECOGNISED = 'unrecognised';
+
+    /**
      * The most items one batch request carries, the envelope contract's
      * `max_items_per_batch`.
      */
@@ -161,7 +166,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     /**
      * Handle job failure after all retries exhausted.
      *
-     * The controlled failure paths (network, 5xx, unexpected status) retry via
+     * The controlled failure paths (network, 5xx, unexpected answer) retry via
      * release() and give up gracefully without throwing, so they never reach
      * here. This only fires for an unexpected exception (e.g. an unknown batch
      * type): log it internally and pause the feature for 15 minutes.
@@ -206,7 +211,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      */
     protected function handleResponse(array $result, RanetraceBatchBuffer $buffer, RanetracePauseManager $pauseManager): void
     {
-        $outcome = (new ResponsePolicy)->decide($result);
+        $outcome = self::outcomeOf($result);
 
         $this->logOutcome($result, $outcome);
 
@@ -255,7 +260,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
                 'error' => $result['error'] ?? 'Unknown network error',
                 'items_count' => count($this->items),
             ]),
-            200 => $this->logSuccess($outcome),
+            200 => $this->logOk($outcome),
             401 => $this->logError('API authentication failed - invalid or revoked API key', [
                 'type' => $this->type,
                 'message' => ResponsePolicy::errorMessage($result['data'], 'Unauthorized'),
@@ -293,15 +298,20 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * The per-item tallies a 200 carries back. Failed items are terminal by
-     * design: the server rejected them individually and would reject them
-     * again, so re-sending would loop forever.
+     * The per-item tallies a 200 of the API carries back. Failed items are
+     * terminal by design: the server rejected them individually and would
+     * reject them again, so re-sending would loop forever.
      */
-    protected function logSuccess(BatchOutcome $outcome): void
+    protected function logOk(BatchOutcome $outcome): void
     {
         $counters = $outcome->counters;
 
         if ($counters === null) {
+            $this->logError('A 200 did not come from the Ranetrace API, the batch is kept', [
+                'type' => $this->type,
+                'items_count' => count($this->items),
+            ]);
+
             return;
         }
 
@@ -326,7 +336,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * Retry a transient send failure (network, 5xx, or an unexpected status)
+     * Retry a transient send failure (network, 5xx, or an unexpected answer)
      * with backoff, or, once the retry envelope is exhausted, give up by
      * pausing the feature for 15 minutes. On a connection that runs jobs at
      * once (`sync`, `deferred`, `background`) there is no envelope to spend: a
@@ -495,5 +505,34 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
     protected function logCritical(string $message, array $context = []): void
     {
         InternalLogger::critical($message, $context);
+    }
+
+    /**
+     * What an answer means. The API counts the items in every 200 it gives a
+     * batch. A 200 without those counts is a page of a proxy or another site,
+     * and is a failed send like a server error: nothing says the API ever saw
+     * the batch. It is decided here because the shared policy of the oldest
+     * core this package accepts takes every 200 for a delivery.
+     *
+     * @param  ApiResult  $result
+     */
+    private static function outcomeOf(array $result): BatchOutcome
+    {
+        $outcome = (new ResponsePolicy)->decide($result);
+        $counts = $result['data']['items'] ?? null;
+
+        if ($outcome->status !== 200 || (is_int($counts['received'] ?? null) && is_int($counts['processed'] ?? null))) {
+            return $outcome;
+        }
+
+        return new BatchOutcome(
+            status: 200,
+            rebuffer: true,
+            drop: false,
+            pauseScope: PauseScope::Feature,
+            pauseSeconds: ResponsePolicy::PAUSE_SECONDS,
+            reason: self::UNRECOGNISED,
+            transient: true,
+        );
     }
 }

@@ -6,7 +6,6 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use Ranetrace\Laravel\Dashboard\Checks\CacheDriverCheck;
 use Ranetrace\Laravel\Dashboard\Checks\CheckLevel;
 use Ranetrace\Laravel\Dashboard\DashboardData;
@@ -101,7 +100,7 @@ test('a page visit with an unset batch cache driver is throttled and scored in t
 
 test('a batch sent with an unset batch cache driver drains the buffer the dashboard reads', function (?string $unsetValue): void {
     Config::set('ranetrace.batch.cache_driver', $unsetValue);
-    Http::fake(['api.ranetrace.com/*' => Http::response(['success' => true], 200)]);
+    fakeAcceptingApi();
 
     $buffer = new RanetraceBatchBuffer;
     $buffer->addItem('events', ['event_name' => 'signup']);

@@ -51,7 +51,7 @@ class DashboardData
      * The feature pause reasons the API asks for in its answer, which the
      * batch job takes at once. Only such a pause excuses a buffer from the
      * stalled check, and only for PAUSED_DRAIN_GRACE_SECONDS. Every other
-     * reason (`network`, a server status such as `500`, `exception`) is set
+     * reason (`network`, `unrecognised`, a server status, `exception`) is set
      * after the job's own retries have already spent 21 minutes, so it
      * excuses nothing.
      *

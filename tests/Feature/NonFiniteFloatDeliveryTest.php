@@ -27,7 +27,7 @@ beforeEach(function (): void {
     Config::set('ranetrace.logging.queue', false);
     Config::set('logging.channels.ranetrace', ['driver' => 'ranetrace', 'level' => 'debug']);
 
-    Http::fake(['*' => Http::response(['success' => true], 200)]);
+    fakeAcceptingApi();
 });
 
 function sendLogsBatch(): void

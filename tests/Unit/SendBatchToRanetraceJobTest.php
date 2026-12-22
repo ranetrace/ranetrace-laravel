@@ -106,9 +106,7 @@ test('the pre-flight size guard drops an item it cannot encode and keeps at leas
 });
 
 test('a successful batch records the last-batch timestamp for the type', function (): void {
-    Http::fake([
-        'api.ranetrace.com/*' => Http::response(['success' => true], 200),
-    ]);
+    fakeAcceptingApi();
 
     $buffer = app(RanetraceBatchBuffer::class);
     $buffer->addItem('events', ['event_name' => 'event1']);
@@ -217,7 +215,7 @@ test('while everything or its own type is paused the job takes nothing and sends
 ]);
 
 test('a pause on another type does not hold the job back', function (): void {
-    Http::fake(['api.ranetrace.com/*' => Http::response(['success' => true])]);
+    fakeAcceptingApi();
     app(RanetraceBatchBuffer::class)->addItem('events', ['event_name' => 'first']);
     app(RanetracePauseManager::class)->setFeaturePause('logs', 900, '429');
 
@@ -506,4 +504,73 @@ test('a batch that fails while a crashed process holds the buffer lock is still 
     runEventsBatchJob();
 
     expect(bufferedEvents())->toBe($captured);
+});
+
+/*
+ * The address of the API can answer 200 without the API behind it: a proxy's
+ * own page, or another site. Nothing then says the batch arrived.
+ */
+dataset('answers with status 200 that are not the API\'s', [
+    'a page' => ['<html><body>Welcome</body></html>'],
+    'an empty body' => [''],
+    'an empty object' => ['{}'],
+    'a list' => ['[1, 2]'],
+    'a string' => ['"ok"'],
+    'null' => ['null'],
+    'an object without counters' => ['{"success": true}'],
+    'counters that are no list' => ['{"success": true, "items": "2"}'],
+    'an object without a number of processed items' => ['{"success": true, "items": {"received": 2}}'],
+    'counters that are no numbers' => ['{"success": true, "items": {"received": "2", "processed": null}}'],
+]);
+
+test('a batch answered with a 200 that is not the API\'s is kept and tried again', function (string $body): void {
+    $buffer = app(RanetraceBatchBuffer::class);
+    $buffer->addItems('events', [['event_name' => 'first'], ['event_name' => 'second']]);
+    $captured = bufferedEvents();
+    Http::fake(['api.ranetrace.com/*' => Http::response($body, 200)]);
+
+    $job = (new SendBatchToRanetraceJob('events'))->withFakeQueueInteractions();
+    $job->handle(app(RanetraceApiClient::class), $buffer, app(RanetracePauseManager::class));
+
+    $job->assertReleased(60);
+    expect(bufferedEvents())->toBe($captured)
+        ->and(Cache::store('array')->get(SendBatchToRanetraceJob::LAST_BATCH_PREFIX.'events'))->toBeNull()
+        ->and(app(RanetracePauseManager::class)->isFeaturePaused('events'))->toBeFalse()
+        ->and(internalLogText())->toContain('A 200 did not come from the Ranetrace API, the batch is kept {"type":"events","items_count":2}');
+})->with('answers with status 200 that are not the API\'s');
+
+test('a type whose batches get a 200 that is not the API\'s pauses for 15 minutes and is sent after that', function (): void {
+    Config::set('queue.default', 'sync');
+    $this->freezeTime();
+    $buffer = app(RanetraceBatchBuffer::class);
+    $pauseManager = app(RanetracePauseManager::class);
+    $buffer->addItem('events', ['event_name' => 'first']);
+    Http::fake(['api.ranetrace.com/*' => Http::sequence()
+        ->push('<html><body>Welcome</body></html>')
+        ->push(['success' => true, 'items' => ['received' => 1, 'processed' => 1]]),
+    ]);
+
+    SendBatchToRanetraceJob::dispatch('events');
+
+    $pause = $pauseManager->getFeaturePause('events');
+    expect(Carbon::parse($pause['paused_until'])->timestamp - now()->timestamp)->toBe(900)
+        ->and($pause['reason'])->toBe('unrecognised')
+        ->and($pauseManager->isGloballyPaused())->toBeFalse()
+        ->and($buffer->count('events'))->toBe(1);
+
+    $this->travel(901)->seconds();
+    SendBatchToRanetraceJob::dispatch('events');
+
+    expect($buffer->count('events'))->toBe(0);
+});
+
+test('a 200 that counts only failed items is the API\'s, and those are not sent again', function (): void {
+    $buffer = app(RanetraceBatchBuffer::class);
+    $buffer->addItem('events', ['event_name' => 'first']);
+    Http::fake(['api.ranetrace.com/*' => Http::response(['success' => false, 'items' => ['received' => 1, 'processed' => 0, 'failed' => 1]])]);
+
+    runEventsBatchJob();
+
+    expect($buffer->count('events'))->toBe(0)
+        ->and(app(RanetracePauseManager::class)->isFeaturePaused('events'))->toBeFalse();
 });

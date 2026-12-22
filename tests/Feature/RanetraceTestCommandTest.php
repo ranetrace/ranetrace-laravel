@@ -55,7 +55,7 @@ function roundTripPauses(): array
  */
 function roundTripCounted(string $counter = 'processed'): Closure
 {
-    return static fn (): mixed => Http::response(['success' => true, 'items' => ['received' => 1, $counter => 1]]);
+    return static fn (): mixed => Http::response(['success' => true, 'items' => ['received' => 1, 'processed' => 0, $counter => 1]]);
 }
 
 test('a test error and a test event are sent straight to the api, beside the buffer and the queue', function (bool $queue): void {
@@ -305,6 +305,7 @@ test('an accepted test lifts the feature pause it disproves on a type it sent', 
 })->with([
     'a 403' => ['403', 'a 403'],
     'a network failure' => ['network', 'a network failure'],
+    'a 200 that was not the API\'s' => ['unrecognised', 'a 200 that did not come from the Ranetrace API'],
 ]);
 
 test('every lifted pause gets its own line, aligned under the first', function (): void {
