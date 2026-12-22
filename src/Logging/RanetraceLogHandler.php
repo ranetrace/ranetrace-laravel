@@ -26,49 +26,71 @@ use Throwable;
 class RanetraceLogHandler extends AbstractProcessingHandler
 {
     /**
-     * Writes the record down to the log of the implementing handler.
+     * Not while logging is off or nothing can be sent, so a log stack that
+     * lists this channel does no work for it there. Asked on every record,
+     * because `config()` can change at runtime.
+     */
+    public function isHandling(LogRecord $record): bool
+    {
+        return parent::isHandling($record) && Ranetrace::isCaptureEnabled('logging');
+    }
+
+    /**
+     * Capture the record without formatting it. The parent formats every
+     * record before `write()`, which runs the host's own `jsonSerialize()` and
+     * `__toString()` methods for a result nothing here reads.
      *
-     * The entire body is wrapped in try/catch: this handler sits in the host
+     * The entire capture is wrapped in try/catch: this handler sits in the host
      * application's `Log::error(...)` path, so it MUST never throw back into
      * the caller's business code. (Failure-isolation Core Rule.)
      */
-    protected function write(LogRecord $record): void
+    public function handle(LogRecord $record): bool
     {
+        if (! $this->isHandling($record)) {
+            return false;
+        }
+
         try {
-            if (! Ranetrace::isCaptureEnabled('logging')) {
-                return;
-            }
-
-            // Skip if the channel should be excluded
-            $excludedChannels = config('ranetrace.logging.excluded_channels', []);
-            if (in_array($record->channel, $excludedChannels, true)) {
-                return;
-            }
-
-            $logData = (new LogItemBuilder(CoreConfig::make(), Core::scrubber()))->build(
-                $record->level->name,
-                $record->message,
-                $record->context,
-                $record->channel,
-                $record->datetime->format('c'), // ISO 8601
-                $record->extra,
-                // A log record's context is free-form and routinely carries a
-                // URL from some request other than the one being handled, so
-                // each is matched against the route table on its own.
-                RouteSecretResolver::resolver(),
-            );
-
-            if (config('ranetrace.logging.queue', true)) {
-                HandleLogJob::dispatch($logData);
-            } else {
-                HandleLogJob::dispatchSync($logData);
-            }
+            $this->write($this->processRecord($record));
         } catch (Throwable $e) {
             // Fail silently: the handler must never propagate exceptions into
             // the host's logging call site. Diagnose via the internal channel.
             InternalLogger::warning('Failed to capture log to Ranetrace', [
                 'exception' => $e->getMessage(),
             ]);
+        }
+
+        return ! $this->getBubble();
+    }
+
+    /**
+     * Dispatch the capture job for the record. May throw: handle() catches.
+     */
+    protected function write(LogRecord $record): void
+    {
+        // Skip if the channel should be excluded
+        $excludedChannels = config('ranetrace.logging.excluded_channels', []);
+        if (in_array($record->channel, $excludedChannels, true)) {
+            return;
+        }
+
+        $logData = (new LogItemBuilder(CoreConfig::make(), Core::scrubber()))->build(
+            $record->level->name,
+            $record->message,
+            $record->context,
+            $record->channel,
+            $record->datetime->format('c'), // ISO 8601
+            $record->extra,
+            // A log record's context is free-form and routinely carries a
+            // URL from some request other than the one being handled, so
+            // each is matched against the route table on its own.
+            RouteSecretResolver::resolver(),
+        );
+
+        if (config('ranetrace.logging.queue', true)) {
+            HandleLogJob::dispatch($logData);
+        } else {
+            HandleLogJob::dispatchSync($logData);
         }
     }
 }

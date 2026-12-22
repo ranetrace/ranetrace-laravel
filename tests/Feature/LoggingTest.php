@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Monolog\Formatter\LineFormatter;
 use Monolog\LogRecord;
 use Ranetrace\Laravel\Jobs\HandleLogJob;
 
@@ -71,6 +72,27 @@ test('it respects enabled configuration', function (): void {
     Log::channel('ranetrace')->error('Test');
 
     Bus::assertNotDispatched(HandleLogJob::class);
+});
+
+test('the handler handles nothing while logging is off, so a stack does no work for it', function (array $off): void {
+    config($off);
+
+    expect(Log::channel('ranetrace')->getLogger()->isHandling('error'))->toBeFalse();
+})->with([
+    'the feature is off' => [['ranetrace.logging.enabled' => false]],
+    'the master switch is off' => [['ranetrace.enabled' => false]],
+    'there is no ingest key' => [['ranetrace.key' => null]],
+]);
+
+test('a processor and a formatter a tap puts on the handler are accepted, and the processor applies', function (): void {
+    $logger = Log::channel('ranetrace');
+    $handler = $logger->getLogger()->getHandlers()[0];
+    $handler->setFormatter(new LineFormatter);
+    $handler->pushProcessor(fn (LogRecord $record): LogRecord => $record->with(extra: ['tenant' => 'acme']));
+
+    $logger->error('Test');
+
+    Bus::assertDispatched(HandleLogJob::class, fn ($job): bool => $job->getLogData()['extra']['tenant'] === 'acme');
 });
 
 test('it respects excluded channels', function (): void {
