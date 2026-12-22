@@ -22,12 +22,6 @@ class HandleEventJob extends BaseRanetraceJob
         return $this->eventData;
     }
 
-    protected function capture(RanetraceBatchBuffer $buffer): void
-    {
-        // Add to buffer - batch jobs are dispatched by scheduler/command only
-        $this->bufferOrRelease($buffer, $this->bufferedItem());
-    }
-
     /**
      * The item this job buffers: the captured data held to the allowed keys
      * and the per-item byte budget, or null when it is over that budget.
@@ -39,6 +33,12 @@ class HandleEventJob extends BaseRanetraceJob
     public function bufferedItem(): ?array
     {
         return $this->filterPayload($this->eventData);
+    }
+
+    protected function capture(RanetraceBatchBuffer $buffer): void
+    {
+        // Add to buffer - batch jobs are dispatched by scheduler/command only
+        $this->bufferOrRelease($buffer, $this->bufferedItem());
     }
 
     protected function bufferType(): string
