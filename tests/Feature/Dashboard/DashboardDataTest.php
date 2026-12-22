@@ -106,7 +106,7 @@ test('the Ranetrace log channel surface reports wired even when logging is disab
         ->and($surface['note'])->toBeNull();
 });
 
-test('ranetrace:status --json is collectStatus() with the schedule added', function (): void {
+test('ranetrace:status --json is collectStatus() with the schedule and the reporting diagnosis added', function (): void {
     // Populate state across panels (a pause, a buffered item) so parity is
     // checked against a populated structure, not just an empty baseline.
     app(RanetracePauseManager::class)->setFeaturePause('errors', 900, '429');
@@ -120,9 +120,10 @@ test('ranetrace:status --json is collectStatus() with the schedule added', funct
 
     $serviceData = app(DashboardData::class)->collectStatus();
 
-    // The command adds the schedule, which only a console process can read.
-    expect($commandJson)->toHaveKey('schedule');
-    unset($commandJson['schedule']);
+    // The command adds the schedule, which only a console process can read,
+    // and the diagnosis, which asks the API.
+    expect($commandJson)->toHaveKeys(['schedule', 'reporting']);
+    unset($commandJson['schedule'], $commandJson['reporting']);
 
     expect($commandJson)->toEqual($serviceData);
 });

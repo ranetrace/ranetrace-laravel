@@ -72,7 +72,7 @@ Keep the `5`: it lets the overlap lock expire after five minutes when a run is k
 php artisan ranetrace:test
 ```
 
-It sends one test error and one test event straight to the API and prints what the API answered for each, `accepted` when all is well. It exits with a failure when the API accepted neither. Then `php artisan ranetrace:status` shows the buffers, any pauses, and whether `ranetrace:work` is in your schedule.
+It sends one test error and one test event straight to the API and prints what the API answered for each, `accepted` when all is well. It exits with a failure when the API accepted neither. Then `php artisan ranetrace:status` shows the buffers, any pauses, and whether `ranetrace:work` is in your schedule. It ends with one answer: whether your scheduler, your queue worker and your key all work, or which of them does not. Give the scheduler a few minutes first.
 
 Publishing the config file is optional; the defaults work as they are:
 
@@ -124,7 +124,7 @@ Other clients (claude.ai, ChatGPT, Codex, Cursor, VS Code, Gemini CLI) are in [M
 
 ## Health check
 
-`php artisan ranetrace:status` reports overall health, the enabled features, buffer sizes, pauses, recent failed jobs, the last accepted heartbeat and each `ranetrace:work` entry in your schedule. `--json` gives the same to a deploy check or a monitor, with `healthy` false when something stops the data. [Verify it's working](https://ranetrace.com/docs/the-worker#verify-its-working) explains every state.
+`php artisan ranetrace:status` reports overall health, the enabled features, buffer sizes, pauses, recent failed jobs, the last accepted heartbeat and each `ranetrace:work` entry in your schedule. Its last section says whether the scheduler, the queue worker or the key keeps the application from reporting. For the key it asks the API, in one request of at most 5 seconds that stores nothing. `--json` gives the same to a deploy check or a monitor, with `healthy` false when something stops the data. [Verify it's working](https://ranetrace.com/docs/the-worker#verify-its-working) explains every state.
 
 The package also serves a read-only diagnostics page at `/ranetrace`: configuration checks, buffers, pauses, failed jobs, a tail of the internal log and the routes the package registered. It makes no outbound calls and stays registered while `RANETRACE_ENABLED` is false, so you can open it to see why nothing is captured. Like Horizon and Pulse, it opens only in the `local` environment until you define the `viewRanetrace` gate. [Diagnostics dashboard](https://ranetrace.com/docs/diagnostics-dashboard) shows the gate and the variables that change its path, domain and refresh.
 

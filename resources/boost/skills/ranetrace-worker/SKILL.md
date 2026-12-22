@@ -100,7 +100,8 @@ While website analytics captures and `website_analytics.bot_detection.exclude_da
 ## Monitoring
 
 ```bash
-# Check health status (buffer sizes, pauses, failed jobs, the schedule entry)
+# Check health status (buffer sizes, pauses, failed jobs, the schedule entry),
+# and whether the scheduler, the queue worker or the key stops the reporting
 php artisan ranetrace:status
 php artisan ranetrace:status --json
 
@@ -116,6 +117,14 @@ php artisan ranetrace:pause-clear --all
 
 `ranetrace:status` also shows when Ranetrace last accepted a heartbeat, under "Heartbeat", and the web dashboard shows it in its header as "Last heartbeat". In `--json` it is `heartbeat.last_sent`, a Unix timestamp, or null when none was accepted yet. It is information only and does not change `healthy`.
 
+The last section of `ranetrace:status`, "Reporting", judges the three things that have to work and ends with one answer: which of them is the cause, that all three are fine, or what can't be told yet and why.
+
+- **Scheduler:** when it last started `ranetrace:work`, against the times the schedule says it should have. A run by hand does not count.
+- **Queue worker:** when a worker last ran a heartbeat job, and how long the oldest one that no worker has run has waited. Two to ten minutes can be a busy queue and reads as unknown. Longer is a failure, unless batches still go out. A connection that runs jobs itself (`sync`) needs no worker.
+- **Key:** the API's answer to one request that sends the key and stores nothing, of at most 5 seconds. Refused, unreachable and throttled are three different results: only a refusal is about the key.
+
+In `--json` it is `reporting`: `answer` in words, `causes` and `unknown` as lists of `scheduler`, `queue_worker` and `key`, and each of those with its `state` (`ok`, `fail` or `unknown`), `detail`, `advice` and evidence. It does not change `healthy` or the exit code. The evidence is recorded from version 1.13.0 of the package on, so right after an update the scheduler and the queue worker are unknown for a few minutes. It sits in the batch cache store: a server that does not share that store with the one that runs the scheduler can't tell. The web dashboard does not show this section, because it makes no outbound calls and can't read the schedule.
+
 ## Troubleshooting
 
 **Buffers growing but not draining:**
@@ -127,7 +136,7 @@ php artisan ranetrace:pause-clear --all
 - Nothing is lost by time alone: items wait in the buffer until they are sent, up to `RANETRACE_BATCH_MAX_BUFFER_SIZE` per feature, after which the oldest are dropped first. A cache store that evicts keys under memory pressure (Redis with an eviction `maxmemory-policy`, Memcached) can still drop a buffer, so use a lock-capable store with room to spare
 
 **Ranetrace says the application stopped reporting:**
-- No heartbeat arrived for 30 minutes. `ranetrace:status` shows when the last one was accepted
+- No heartbeat arrived for 30 minutes. Run `php artisan ranetrace:status` on the server that runs the scheduler and read its last section, "Reporting": it names the cause and the fix
 - Verify that the scheduler runs `ranetrace:work` and that a queue worker processes the queue the batch jobs go to: the heartbeat takes the same road as the data
 - Check for a global pause in `ranetrace:status`: a rejected key stops the heartbeat as it stops the data
 - Check the `ranetrace_internal` log for "Heartbeat was not accepted", which carries the status the API answered with

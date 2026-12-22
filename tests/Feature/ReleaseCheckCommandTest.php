@@ -15,16 +15,21 @@ use Workbench\App\Console\ReleaseCheckCommand;
  * a faked API that counts the items of each batch as processed, or as failed
  * for the endpoint path named in $refuses, answers the heartbeat with
  * $heartbeatStatus, and answers the data center list request with
- * $listStatus and, on a 200, with $list (a valid list when null).
+ * $listStatus and, on a 200, with $list (a valid list when null), and the key
+ * check with $keyStatus.
  *
  * @param  array<string, mixed>|null  $list
  * @return array{0: int, 1: string}
  */
-function releaseCheckRun(string $refuses = '', ?string $keyFile = null, int $heartbeatStatus = 200, int $listStatus = 200, ?array $list = null): array
+function releaseCheckRun(string $refuses = '', ?string $keyFile = null, int $heartbeatStatus = 200, int $listStatus = 200, ?array $list = null, int $keyStatus = 200): array
 {
     $list ??= dataCenterRangeList(['203.0.113.0/24', '198.51.100.0/24'], ['2001:db8:1::/48']);
 
-    Http::fake(function (Request $request) use ($refuses, $heartbeatStatus, $listStatus, $list) {
+    Http::fake(function (Request $request) use ($refuses, $heartbeatStatus, $listStatus, $list, $keyStatus) {
+        if ($request->method() === 'HEAD') {
+            return Http::response('', $keyStatus, ['Ranetrace-API-Version' => '1.0']);
+        }
+
         if (str_ends_with($request->url(), Heartbeat::PATH)) {
             return $heartbeatStatus === 200
                 ? Http::response(['success' => true])
@@ -63,7 +68,8 @@ test('it sends items of all five types and the heartbeat, asks for the data cent
         ->toMatch('/^  page_visits +\d+ sent, \d+ accepted$/m')
         ->toMatch('/^  heartbeat +accepted$/m')
         ->toMatch('/^  data center list +version 0123456789abcdef, 2 IPv4 and 1 IPv6 ranges$/m')
-        ->toContain('The API took every item of every type and the heartbeat, and served a data center list this commit takes.')
+        ->toMatch('/^  key check +accepted \(the API answered 200\)$/m')
+        ->toContain('The API took every item of every type, the heartbeat and the key, and served a data center list this commit takes.')
         ->not->toContain('refused')
         ->and($exitCode)->toBe(0);
 
@@ -75,7 +81,7 @@ test('it sends the heartbeat the queued job sends, with the release check key', 
 
     $heartbeat = Heartbeat::forPackage(Endpoints::SDK, Endpoints::PACKAGE);
 
-    Http::assertSentCount(7);
+    Http::assertSentCount(8);
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), Heartbeat::PATH)
         && $request->data() === $heartbeat->body()
         && $request->hasHeader('User-Agent', $heartbeat->userAgent())
@@ -108,6 +114,14 @@ test('it exits 1 and says not to tag when the api serves a data center list this
 
     expect($exitCode)->toBe(1)
         ->and($output)->toMatch('/^  data center list +refused by this commit: An ipv4 entry is broader than \/8/m')
+        ->toContain('Do not tag');
+});
+
+test('it exits 1 and says not to tag when the api does not say it takes the key', function (): void {
+    [$exitCode, $output] = releaseCheckRun(keyStatus: 404);
+
+    expect($exitCode)->toBe(1)
+        ->and($output)->toMatch('/^  key check +unexpected \(the API answered 404\)$/m')
         ->toContain('Do not tag');
 });
 

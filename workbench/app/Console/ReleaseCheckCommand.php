@@ -11,6 +11,7 @@ use Ranetrace\Laravel\Jobs\SendHeartbeatToRanetraceJob;
 use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\Endpoints;
+use Ranetrace\Laravel\Support\KeyAnswer;
 use Ranetrace\Php\Http\Heartbeat;
 use Ranetrace\Php\Http\ResponsePolicy;
 use Ranetrace\Php\Worker\TestResult;
@@ -20,9 +21,9 @@ use Throwable;
 /**
  * The release gate: capture test items of all five types through the
  * package's own test commands, send them to the API, then the heartbeat, then
- * ask for the data center list, and say for each whether the API took it or
- * served what this commit takes. Run it from the checkout at the commit
- * about to be tagged, before the tag:
+ * ask for the data center list and whether the key is taken, and say for each
+ * whether the API took it or served what this commit takes. Run it from the
+ * checkout at the commit about to be tagged, before the tag:
  *
  *     vendor/bin/testbench release:check
  *
@@ -43,6 +44,10 @@ use Throwable;
  * the API never answers 304. A 404 means the deployed backend has no such
  * endpoint, and a list {@see DataCenterRanges::pack()} refuses would leave
  * every install on the bundled snapshot, so either one fails the check.
+ *
+ * The key check is the request `ranetrace:status` makes. It reads the answer's
+ * status and its version header, so an API that stopped sending either would
+ * leave every install without an answer about its key.
  *
  * The key is an ingest key of a website kept for this check, read from a file
  * so that it is never typed into a command line: the file named as the
@@ -89,7 +94,7 @@ class ReleaseCheckCommand extends Command
         $client = new RanetraceApiClient($key);
         $buffer = new RanetraceBatchBuffer;
         $types = Endpoints::table()->types();
-        $width = max(array_map(mb_strlen(...), [...$types, 'heartbeat', 'data center list']));
+        $width = max(array_map(mb_strlen(...), [...$types, 'heartbeat', 'data center list', 'key check']));
         $every = true;
 
         $this->line("Release check against {$client->baseUrl()}");
@@ -112,9 +117,14 @@ class ReleaseCheckCommand extends Command
 
         $this->line(sprintf("  %-{$width}s  %s", 'data center list', $line));
 
+        $check = $client->checkKey();
+        $every = $every && $check['answer'] === KeyAnswer::Accepted;
+
+        $this->line(sprintf("  %-{$width}s  %s (the API answered %d)", 'key check', $check['answer']->value, $check['status']));
+
         $this->newLine();
         $this->line($every
-            ? 'The API took every item of every type and the heartbeat, and served a data center list this commit takes.'
+            ? 'The API took every item of every type, the heartbeat and the key, and served a data center list this commit takes.'
             : 'The API did not take everything this commit sends. Do not tag: find out which side is behind first.');
 
         return $every ? self::SUCCESS : self::FAILURE;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel;
 
+use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
@@ -27,6 +28,7 @@ use Ranetrace\Laravel\Http\Middleware\Authorize;
 use Ranetrace\Laravel\Logging\RanetraceLogDriver;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Support\RouteRateLimit;
+use Ranetrace\Laravel\Support\WorkerSchedule;
 
 class RanetraceServiceProvider extends ServiceProvider
 {
@@ -73,6 +75,10 @@ class RanetraceServiceProvider extends ServiceProvider
                 RanetracePauseClearCommand::class,
             ]);
         }
+
+        // Not only in the console: a host without cron runs schedule:run
+        // from a web request.
+        $this->app['events']->listen(ScheduledTaskStarting::class, [WorkerSchedule::class, 'recordStart']);
 
         // Load package views
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'ranetrace');

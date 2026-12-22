@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Added
+- `ranetrace:status` ends with a new section, "Reporting", that says which of the three things an application needs keeps it from reporting: the scheduler, the queue worker or the key. It says so on evidence, or says what it can't tell yet and why. For the scheduler and the queue worker, `ranetrace:work`, the scheduler's start of it and the heartbeat job now record when they ran, in the batch cache store. For the key, the command makes one request to the API that stores nothing and takes at most 5 seconds; a refused key, an API that can't be reached and a throttled request are three different results. `--json` carries the same under `reporting`. `healthy` and the exit code are as they were. Right after the update the scheduler and the queue worker read as unknown until they have run once
+
 ### Removed
 - **Breaking: an event name can no longer skip the name check.** `RanetraceEvents::customUnsafe()` and the `validate` argument of `Ranetrace::trackEvent()` are gone. The API holds an event name to the same rule as the package (3 to 50 characters, lowercase letters, digits and underscores, starting with a letter) and refuses every other name, so an event tracked through either was captured, sent and never stored. On upgrade, search your code for `customUnsafe` and `validate: false`: a call that still uses one throws an `Error`. Use `RanetraceEvents::custom()` or `Ranetrace::trackEvent()` with a name that follows the rule, and put a name from another system in a property: `Ranetrace::trackEvent('legacy_signup', ['original_name' => 'Legacy.Signup'])`. A `false` passed as the fourth argument by position is ignored, so the name is checked and an invalid one throws `InvalidArgumentException`
 

@@ -13,6 +13,7 @@ use Ranetrace\Laravel\Services\RanetraceApiClient;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\Endpoints;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\WorkerMarks;
 use Ranetrace\Php\Http\Heartbeat;
 use Ranetrace\Php\Http\ResponsePolicy;
 use Throwable;
@@ -83,6 +84,10 @@ class SendHeartbeatToRanetraceJob implements ShouldQueue
      */
     public function handle(RanetraceApiClient $client): void
     {
+        // First, so it also says a worker runs when nothing is sent: a
+        // heartbeat held back by the claim, or one the API never answers.
+        WorkerMarks::record(WorkerMarks::HEARTBEAT_RAN_KEY);
+
         try {
             if (! BatchConfig::cacheStore()->add(self::SEND_CLAIM_KEY, now()->timestamp, self::SEND_CLAIM_SECONDS)) {
                 return;

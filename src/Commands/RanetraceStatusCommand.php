@@ -9,7 +9,10 @@ use Illuminate\Support\Facades\Route;
 use Ranetrace\Laravel\Dashboard\DashboardData;
 use Ranetrace\Laravel\Jobs\SendBatchToRanetraceJob;
 use Ranetrace\Laravel\Support\BatchConfig;
+use Ranetrace\Laravel\Support\ReportingDiagnosis;
+use Ranetrace\Laravel\Support\ReportingState;
 use Ranetrace\Laravel\Support\WorkerSchedule;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Throwable;
 
 /**
@@ -25,12 +28,15 @@ class RanetraceStatusCommand extends Command
 
     /**
      * The status is `DashboardData::collectStatus()` plus a `schedule` key,
-     * see {@see WorkerSchedule::inspect()}.
+     * see {@see WorkerSchedule::inspect()}, and a `reporting` key, see
+     * {@see ReportingDiagnosis::diagnose()}. Neither changes `healthy` or the
+     * exit code.
      */
-    public function handle(DashboardData $data, WorkerSchedule $workerSchedule): int
+    public function handle(DashboardData $data, WorkerSchedule $workerSchedule, ReportingDiagnosis $reportingDiagnosis): int
     {
         $status = $data->collectStatus();
         $status['schedule'] = $workerSchedule->inspect($status);
+        $status['reporting'] = $reportingDiagnosis->diagnose($status);
 
         if ($this->option('json')) {
             $this->line(json_encode($status, JSON_PRETTY_PRINT));
@@ -259,6 +265,40 @@ class RanetraceStatusCommand extends Command
         $this->newLine();
 
         $this->displayDashboardHint();
+
+        $this->displayReporting($status['reporting']);
+    }
+
+    /**
+     * The Reporting section, last so that the command ends with one plain
+     * answer: a line for the scheduler, the queue worker and the key, then
+     * which of them is the cause.
+     *
+     * @param  array<string, mixed>  $reporting
+     */
+    protected function displayReporting(array $reporting): void
+    {
+        $this->line('<fg=cyan>Reporting</>');
+        $this->line('─────────────────────────────────────────────────────────────');
+
+        foreach (['scheduler' => 'Scheduler', 'queue_worker' => 'Queue worker', 'key' => 'Key'] as $part => $label) {
+            $finding = $reporting[$part];
+            // Escaped because a detail can quote what a network stack said.
+            $summary = $label.': '.OutputFormatter::escape($finding['detail']);
+
+            match ($finding['state']) {
+                ReportingState::Ok => $this->info('✓ '.$summary),
+                ReportingState::Fail => $this->error('✗ '.$summary),
+                default => $this->warn('? '.$summary),
+            };
+
+            if ($finding['advice'] !== null) {
+                $this->line(($finding['state'] === ReportingState::Fail ? '  → ' : '  ').$finding['advice']);
+            }
+        }
+
+        $this->newLine();
+        $this->line(OutputFormatter::escape($reporting['answer']));
     }
 
     /**

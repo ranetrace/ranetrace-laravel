@@ -14,6 +14,7 @@ use Ranetrace\Laravel\Services\RanetracePauseManager;
 use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\InternalLogger;
+use Ranetrace\Laravel\Support\WorkerMarks;
 use Ranetrace\Php\Http\Heartbeat;
 use Throwable;
 
@@ -34,6 +35,8 @@ class RanetraceWorkCommand extends Command
 
             return self::FAILURE;
         }
+
+        WorkerMarks::record(WorkerMarks::WORK_RAN_KEY);
 
         // Pause/buffer state lives in the cache and dispatch hits the queue. If
         // either backend is down, fail cleanly (log + non-zero exit) instead of
@@ -128,7 +131,13 @@ class RanetraceWorkCommand extends Command
                 return;
             }
 
+            // Read before the dispatch: a worker may have run the job by the
+            // time it returns, and that run has to count as the later one.
+            $queuedAt = now()->getTimestamp();
+
             SendHeartbeatToRanetraceJob::dispatch();
+
+            WorkerMarks::recordHeartbeatQueued($queuedAt);
 
             $this->info('Dispatched heartbeat job.');
         } catch (Throwable $e) {

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Ranetrace\Laravel\Services;
 
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
 use Ranetrace\Laravel\Analytics\DataCenterRanges;
 use Ranetrace\Laravel\Support\CoreConfig;
 use Ranetrace\Laravel\Support\Endpoints;
+use Ranetrace\Laravel\Support\KeyAnswer;
 use Ranetrace\Php\Http\Endpoint;
 use Ranetrace\Php\Http\EndpointTable;
 use Ranetrace\Php\Http\Heartbeat;
@@ -34,6 +36,19 @@ class RanetraceApiClient
      * or unreachable host rather than tying up the worker for the full timeout.
      */
     protected const int CONNECT_TIMEOUT = 5;
+
+    /**
+     * Seconds the key check may take in all: someone is waiting for the
+     * status command, which has more to print than this one answer.
+     */
+    protected const int KEY_CHECK_TIMEOUT = 5;
+
+    /**
+     * The header every answer of the API carries, a refusal included. An
+     * answer without it came from something in between, such as a proxy or a
+     * login page, and says nothing about the key.
+     */
+    protected const string API_VERSION_HEADER = 'Ranetrace-API-Version';
 
     /**
      * The API base, as the shared core's `Config::baseUrl()` resolves it, so
@@ -185,6 +200,47 @@ class RanetraceApiClient
     }
 
     /**
+     * Ask the API whether it takes the ingest key, without storing anything
+     * there. It is the data center list's endpoint asked with HEAD: the list
+     * needs a key, asks nothing else of it, changes nothing and leaves its
+     * body out of the answer.
+     *
+     * `status` is 0 when no answer came, and `cause` then says why.
+     *
+     * @return array{answer: KeyAnswer, status: int, cause: ?string, retry_after: ?int}
+     */
+    public function checkKey(): array
+    {
+        if (! $this->hasKey()) {
+            return ['answer' => KeyAnswer::Missing, 'status' => 0, 'cause' => null, 'retry_after' => null];
+        }
+
+        try {
+            $response = $this->send('HEAD', DataCenterRanges::PATH, EndpointTable::userAgent(Endpoints::SDK, 'KeyCheck'), self::KEY_CHECK_TIMEOUT);
+        } catch (Throwable $e) {
+            // Guzzle quotes a header value it refuses to send, key included.
+            $cause = str_replace($this->apiKey, '[key]', $this->unreachableCause($e->getMessage()));
+
+            return ['answer' => KeyAnswer::Unreachable, 'status' => 0, 'cause' => mb_scrub($cause, 'UTF-8'), 'retry_after' => null];
+        }
+
+        $isFromApi = $response->hasHeader(self::API_VERSION_HEADER);
+        $retryAfter = $response->header('Retry-After');
+
+        return [
+            'answer' => match (true) {
+                $response->status() === 429 => KeyAnswer::Throttled,
+                $isFromApi && $response->status() === 401 => KeyAnswer::Refused,
+                $isFromApi && $response->successful() => KeyAnswer::Accepted,
+                default => KeyAnswer::Unexpected,
+            },
+            'status' => $response->status(),
+            'cause' => null,
+            'retry_after' => ctype_digit($retryAfter) ? (int) $retryAfter : null,
+        ];
+    }
+
+    /**
      * Send one batch to a feature store endpoint. Shared by all five feature
      * batch methods, which differ only in the endpoint they name.
      *
@@ -269,9 +325,8 @@ class RanetraceApiClient
     }
 
     /**
-     * Send one request with the contract's headers apart from the content
-     * type, plus `$headers`. A request that gets no answer comes back as
-     * status 0 rather than throwing.
+     * Send one request and read its answer as an `ApiResult`. A request that
+     * gets no answer comes back as status 0 rather than throwing.
      *
      * @param  array<string, string>  $headers
      * @param  array<string, mixed>  $options  Guzzle's request options, such as the `json` body.
@@ -280,21 +335,33 @@ class RanetraceApiClient
     private function request(string $method, string $path, string $userAgent, int $timeout, array $headers = [], array $options = []): array
     {
         try {
-            $response = Http::withToken($this->apiKey)
-                ->withHeaders([
-                    'User-Agent' => $userAgent,
-                    'Accept' => 'application/json',
-                    'Ranetrace-API-Version' => '1.0',
-                    ...$headers,
-                ])
-                ->connectTimeout(self::CONNECT_TIMEOUT)
-                ->timeout($timeout)
-                ->send($method, $this->apiUrl.$path, $options);
-
-            return $this->formatResponse($response);
+            return $this->formatResponse($this->send($method, $path, $userAgent, $timeout, $headers, $options));
         } catch (Throwable $e) {
             return $this->formatErrorResponse($this->unreachableCause($e->getMessage()));
         }
+    }
+
+    /**
+     * Send one request with the contract's headers apart from the content
+     * type, plus `$headers`.
+     *
+     * @param  array<string, string>  $headers
+     * @param  array<string, mixed>  $options  Guzzle's request options, such as the `json` body.
+     *
+     * @throws Throwable When no answer came.
+     */
+    private function send(string $method, string $path, string $userAgent, int $timeout, array $headers = [], array $options = []): Response
+    {
+        return Http::withToken($this->apiKey)
+            ->withHeaders([
+                'User-Agent' => $userAgent,
+                'Accept' => 'application/json',
+                self::API_VERSION_HEADER => '1.0',
+                ...$headers,
+            ])
+            ->connectTimeout(self::CONNECT_TIMEOUT)
+            ->timeout($timeout)
+            ->send($method, $this->apiUrl.$path, $options);
     }
 
     /**

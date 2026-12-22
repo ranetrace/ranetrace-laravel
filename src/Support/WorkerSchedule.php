@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Support;
 
 use Carbon\Carbon;
+use Cron\CronExpression;
+use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Container\Container;
@@ -61,6 +63,22 @@ class WorkerSchedule
 
     public const string WARNING_DEFAULT_LOCK_EXPIRY = 'default_lock_expiry';
 
+    /**
+     * No entry runs in this environment, by its `environments()`.
+     */
+    public const string BLOCKED_BY_ENVIRONMENT = 'environment';
+
+    /**
+     * The scheduler was paused with `schedule:pause`.
+     */
+    public const string BLOCKED_BY_PAUSE = 'paused';
+
+    /**
+     * Laravel's own key for a paused schedule, in the default cache store. It
+     * has no public reader.
+     */
+    protected const string PAUSED_KEY = 'illuminate:schedule:paused';
+
     protected const string EVERY_MINUTE = '* * * * *';
 
     public function __construct(protected Container $container) {}
@@ -101,6 +119,106 @@ class WorkerSchedule
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Record that Laravel's scheduler starts `ranetrace:work`. It listens to
+     * every task of the host's schedule, in the middle of `schedule:run`, so
+     * it never throws.
+     */
+    public function recordStart(ScheduledTaskStarting $event): void
+    {
+        try {
+            if ($this->workerCommand($event->task) !== null) {
+                WorkerMarks::record(WorkerMarks::SCHEDULER_STARTED_KEY);
+            }
+        } catch (Throwable) {
+            // The host's task runs whether or not this one was recognised.
+        }
+    }
+
+    /**
+     * What keeps every scheduled `ranetrace:work` from starting however well
+     * the scheduler runs, as a `BLOCKED_BY_` code, or null for nothing.
+     */
+    public function blockedBy(): ?string
+    {
+        try {
+            $events = $this->workerEvents();
+
+            if ($events === []) {
+                return null;
+            }
+
+            $events = $this->runnableHere($events);
+
+            if ($events === []) {
+                return self::BLOCKED_BY_ENVIRONMENT;
+            }
+
+            return $this->isPaused() && array_all($events, fn (Event $event): bool => ! $event->runsWhenPaused())
+                ? self::BLOCKED_BY_PAUSE
+                : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * The latest moment up to $timestamp at which the scheduler was due to
+     * start a `ranetrace:work` entry, or null when there is none or the
+     * schedule cannot be read.
+     */
+    public function latestDueAt(int $timestamp): ?int
+    {
+        try {
+            $due = array_map(
+                fn (Event $event): int => (new CronExpression($event->expression))
+                    ->getPreviousRunDate(
+                        Carbon::createFromTimestamp($timestamp, $event->timezone ?? date_default_timezone_get()),
+                        allowCurrentDate: true,
+                    )
+                    ->getTimestamp(),
+                $this->runnableHere($this->workerEvents()),
+            );
+
+            return $due === [] ? null : max($due);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * @return list<Event>
+     */
+    protected function workerEvents(): array
+    {
+        return array_values(array_filter(
+            $this->container->make(Schedule::class)->events(),
+            fn (Event $event): bool => $this->workerCommand($event) !== null,
+        ));
+    }
+
+    /**
+     * @param  list<Event>  $events
+     * @return list<Event>
+     */
+    protected function runnableHere(array $events): array
+    {
+        $environment = app()->environment();
+
+        return array_values(array_filter($events, fn (Event $event): bool => $event->runsInEnvironment($environment)));
+    }
+
+    /**
+     * Whether the scheduler is paused, read as `schedule:run` reads it. False
+     * on a Laravel version that cannot pause its schedule.
+     */
+    protected function isPaused(): bool
+    {
+        return property_exists(Schedule::class, 'pausable')
+            && Schedule::$pausable
+            && (bool) $this->container->make('cache.store')->get(self::PAUSED_KEY, false);
     }
 
     /**
