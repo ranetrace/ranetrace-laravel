@@ -413,8 +413,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * budget rather than zero bytes: kept, it would fail the encode of the whole
      * request, and re-buffered, of every retry after it. The capture paths make
      * such an item impossible; this also frees a buffer that holds one from an
-     * older version. Ported from `ranetrace/ranetrace-php`'s
-     * `Worker::trimToByteBudget()`, whose semantics this must not drift from.
+     * older version.
      *
      * @return array<int, array{id: string, data: array, timestamp: int, bytes?: int}>
      */
