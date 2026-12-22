@@ -8,6 +8,7 @@ use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Foundation\CachesConfiguration;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
 use Ranetrace\Laravel\Analytics\Middleware\TrackPageVisit;
@@ -27,6 +28,7 @@ use Ranetrace\Laravel\Http\Controllers\JavaScriptErrorController;
 use Ranetrace\Laravel\Http\Middleware\Authorize;
 use Ranetrace\Laravel\Logging\LoggingConfig;
 use Ranetrace\Laravel\Logging\RanetraceLogDriver;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Support\InternalLogger;
 use Ranetrace\Laravel\Support\RouteRateLimit;
 use Ranetrace\Laravel\Support\SwitchConfig;
@@ -45,6 +47,9 @@ class RanetraceServiceProvider extends ServiceProvider
 
         // Register EventTracker as singleton
         $this->app->singleton(EventTracker::class);
+
+        // One for the process, since it holds what waits for a transaction
+        $this->app->singleton(CaptureDispatcher::class);
 
         // Register custom log driver
         $this->app['log']->extend('ranetrace', function ($app, $config) {
@@ -81,6 +86,12 @@ class RanetraceServiceProvider extends ServiceProvider
         // Not only in the console: a host without cron runs schedule:run
         // from a web request.
         $this->app['events']->listen(ScheduledTaskStarting::class, [WorkerSchedule::class, 'recordStart']);
+
+        // The end of a request, of a command and of a queued job. The callback
+        // is given the dispatcher of the application that terminates, which
+        // under Octane is a clone made for the request.
+        $this->app->terminating(fn (CaptureDispatcher $dispatcher) => $dispatcher->releaseAll());
+        $this->app['events']->listen(Looping::class, [CaptureDispatcher::class, 'releaseAll']);
 
         // Load package views
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'ranetrace');

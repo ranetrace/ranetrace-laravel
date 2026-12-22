@@ -132,7 +132,7 @@ class Ranetrace
         try {
             $data = $this->buildErrorPayload($exception);
 
-            CaptureDispatcher::dispatch(new HandleErrorJob($data), SwitchConfig::isOn('ranetrace.errors.queue'));
+            app(CaptureDispatcher::class)->dispatch(new HandleErrorJob($data), SwitchConfig::isOn('ranetrace.errors.queue'));
         } catch (Throwable $e) {
             InternalLogger::error('Failed to capture exception', [
                 'exception' => $e->getMessage(),

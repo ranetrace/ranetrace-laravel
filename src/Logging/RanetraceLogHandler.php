@@ -97,6 +97,6 @@ class RanetraceLogHandler extends AbstractProcessingHandler
             RouteSecretResolver::resolver(),
         );
 
-        CaptureDispatcher::dispatch(new HandleLogJob($logData), SwitchConfig::isOn('ranetrace.logging.queue'));
+        app(CaptureDispatcher::class)->dispatch(new HandleLogJob($logData), SwitchConfig::isOn('ranetrace.logging.queue'));
     }
 }

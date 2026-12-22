@@ -2,15 +2,22 @@
 
 declare(strict_types=1);
 
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Queue\Events\JobQueued;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Ranetrace\Laravel\Facades\Ranetrace;
+use Ranetrace\Laravel\Jobs\HandleLogJob;
+use Ranetrace\Laravel\Services\CaptureDispatcher;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
+use Ranetrace\Laravel\Support\BatchConfig;
 use Ranetrace\Laravel\Tests\DatabaseTables;
 
 /*
@@ -31,6 +38,26 @@ function captureErrorAndLog(string $message = 'inside'): void
 {
     Ranetrace::report(new RuntimeException($message));
     Log::channel('ranetrace')->error($message);
+}
+
+/**
+ * The messages in a type's buffer, oldest first.
+ *
+ * @return list<string>
+ */
+function bufferedMessages(string $type = 'logs'): array
+{
+    return array_column(array_column(BatchConfig::cacheStore()->get('ranetrace:buffer:'.$type, []), 'data'), 'message');
+}
+
+/**
+ * Buffer at once, in a `database` cache store on the application's connection.
+ */
+function bufferInTheDatabase(): void
+{
+    DatabaseTables::useCacheStore();
+    Config::set('ranetrace.errors.queue', false);
+    Config::set('ranetrace.logging.queue', false);
 }
 
 /**
@@ -263,4 +290,204 @@ test('an error captured after the server ended the transaction arrives once', fu
     DB::rollBack();
 
     expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 0]);
+});
+
+test('nothing is read from or written to the buffer while a transaction is open on its connection', function (Closure $end): void {
+    bufferInTheDatabase();
+    $queries = 0;
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries++;
+    });
+
+    DB::beginTransaction();
+    captureErrorAndLog();
+    DB::beginTransaction();
+    captureErrorAndLog();
+    DB::rollBack();
+
+    expect($queries)->toBe(0);
+
+    $end();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 2, 'logs' => 2]);
+})->with([
+    'commit' => [fn () => DB::commit()],
+    'rollback' => [fn () => DB::rollBack()],
+]);
+
+test('what is held for a transaction arrives in order and with the time it was captured at', function (): void {
+    bufferInTheDatabase();
+    $capturedAt = now()->format('c');
+
+    DB::beginTransaction();
+    Log::channel('ranetrace')->error('first');
+    $this->travel(10)->minutes();
+    Log::channel('ranetrace')->error('second');
+    DB::commit();
+
+    $items = BatchConfig::cacheStore()->get('ranetrace:buffer:logs');
+    expect(bufferedMessages())->toBe(['first', 'second'])
+        ->and($items[0]['data']['timestamp'])->toBe($capturedAt);
+});
+
+test('a held capture that cannot be buffered stops neither the next one nor the application', function (string $end): void {
+    bufferInTheDatabase();
+    $isTold = false;
+    DB::statement("create trigger refuse before insert on cache when new.key like '%buffer:errors' begin select raise(abort, 'refused'); end");
+
+    DB::beginTransaction();
+    captureErrorAndLog();
+    DB::afterCommit(function () use (&$isTold): void {
+        $isTold = true;
+    });
+    DB::afterRollBack(function () use (&$isTold): void {
+        $isTold = true;
+    });
+    $end === 'commit' ? DB::commit() : DB::rollBack();
+
+    expect($isTold)->toBeTrue()
+        ->and(arrivedErrorsAndLogs())->toBe(['errors' => 0, 'logs' => 1])
+        ->and(mb_substr_count(internalLogText(), 'Failed to buffer a capture held for its transaction'))->toBe(1);
+})->with(['commit', 'rollback']);
+
+test('a transaction holds as many captures of a type as a buffer does, and drops the oldest', function (): void {
+    bufferInTheDatabase();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    DB::transaction(function (): void {
+        Ranetrace::report(new RuntimeException('the error'));
+        foreach (range(1, 6) as $number) {
+            Log::channel('ranetrace')->error('line '.$number);
+        }
+    });
+
+    expect(bufferedMessages())->toBe(['line 4', 'line 5', 'line 6'])
+        ->and(bufferedMessages('errors'))->toBe(['the error'])
+        ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(1);
+});
+
+test('a transaction holds as many bytes of a type as a buffer does', function (): void {
+    bufferInTheDatabase();
+    $lines = (int) (RanetraceBatchBuffer::MAX_BUFFER_BYTES / 100_000) + 40;
+    $captures = app(CaptureDispatcher::class);
+    $before = memory_get_usage();
+
+    DB::beginTransaction();
+    foreach (range(1, $lines) as $number) {
+        $captures->dispatch(new HandleLogJob(['message' => $number.str_repeat('x', 100_000)]), isQueued: false);
+    }
+    $held = memory_get_usage() - $before;
+    DB::rollBack();
+
+    $arrived = array_map(intval(...), bufferedMessages());
+    expect($held)->toBeLessThan((int) (RanetraceBatchBuffer::MAX_BUFFER_BYTES * 1.2))
+        ->and(count($arrived))->toBeGreaterThan(50)
+        ->and($arrived)->toBe(range($lines - count($arrived) + 1, $lines))
+        ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(1);
+});
+
+test('each transaction has a limit of its own', function (): void {
+    bufferInTheDatabase();
+    Config::set('ranetrace.batch.max_buffer_size', 3);
+
+    foreach (range(1, 2) as $transaction) {
+        DB::transaction(function () use ($transaction): void {
+            foreach (range(1, 4) as $number) {
+                Log::channel('ranetrace')->error("line {$transaction}.{$number}");
+            }
+        });
+    }
+
+    expect(bufferedMessages())->toBe(['line 2.2', 'line 2.3', 'line 2.4'])
+        ->and(mb_substr_count(internalLogText(), 'in one transaction, oldest dropped'))->toBe(2);
+});
+
+/*
+ * The callbacks of a transaction do not always run: one of the application's
+ * that throws skips the ones after it, and Laravel 12.10 runs none when the
+ * commit itself fails.
+ */
+test('what a transaction ended without releasing is written when the application terminates', function (): void {
+    bufferInTheDatabase();
+    Route::get('/order', function (): string {
+        try {
+            DB::transaction(function (): void {
+                DB::afterCommit(fn () => throw new LogicException);
+                captureErrorAndLog();
+            });
+        } catch (LogicException) {
+        }
+
+        return 'ordered';
+    });
+
+    $this->get('/order')->assertOk();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+});
+
+test('what a transaction ended without releasing is written after the next one on the connection', function (): void {
+    bufferInTheDatabase();
+
+    try {
+        DB::transaction(function (): void {
+            DB::afterCommit(fn () => throw new LogicException);
+            Log::channel('ranetrace')->error('first');
+        });
+    } catch (LogicException) {
+    }
+    DB::transaction(fn () => Log::channel('ranetrace')->error('second'));
+
+    expect(bufferedMessages())->toBe(['first', 'second']);
+});
+
+test('a transaction still open when a request or a job ends keeps nothing for the next one', function (Closure $endOfWork): void {
+    bufferInTheDatabase();
+
+    DB::beginTransaction();
+    captureErrorAndLog('of the first');
+    $endOfWork();
+
+    expect(mb_substr_count(internalLogText(), 'A database transaction was left open'))->toBe(1)
+        ->and(internalLogText())->toContain('"captures":2');
+
+    Log::channel('ranetrace')->error('of the second');
+    DB::rollBack();
+
+    expect(bufferedMessages())->toBe(['of the second'])
+        ->and(bufferedMessages('errors'))->toBe([]);
+})->with([
+    'request' => [fn () => app(Kernel::class)->terminate(request(), response(''))],
+    'job' => [function (): void {
+        expect(Event::until(new Looping('database', 'default')))->toBeNull();
+    }],
+]);
+
+test('a queue worker writes between two jobs what a transaction ended without releasing', function (): void {
+    bufferInTheDatabase();
+
+    try {
+        DB::transaction(function (): void {
+            DB::afterCommit(fn () => throw new LogicException);
+            captureErrorAndLog();
+        });
+    } catch (LogicException) {
+    }
+    Event::until(new Looping('database', 'default'));
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+});
+
+test('a buffer whose transaction the server ended is written to at once', function (): void {
+    bufferInTheDatabase();
+
+    DB::beginTransaction();
+    DB::connection()->getPdo()->rollBack();
+    captureErrorAndLog();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
+
+    DB::rollBack();
+
+    expect(arrivedErrorsAndLogs())->toBe(['errors' => 1, 'logs' => 1]);
 });
