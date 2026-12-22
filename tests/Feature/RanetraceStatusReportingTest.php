@@ -627,8 +627,9 @@ test('a switched off package asks the API nothing and says that is why', functio
     Config::set('ranetrace.enabled', false);
     runReportingScheduler(scheduleTheReportingWorker());
 
-    expect(reportingLastLine(statusOutput()))->toBe('Ranetrace is switched off here, so this application reports nothing.')
+    expect(reportingLastLine(statusOutput()))->toBe('Ranetrace is switched off here, so nothing new is captured. Items already buffered are still sent.')
         ->and(statusJson()['reporting']['key']['result'])->toBe('not_checked')
+        ->and(statusJson()['reporting']['queue_worker']['detail'])->toBe('no heartbeat is queued for it while Ranetrace is switched off')
         ->and(reportingStates()['causes'])->toBe([]);
     Http::assertNothingSent();
 });

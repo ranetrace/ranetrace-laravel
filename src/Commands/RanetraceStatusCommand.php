@@ -79,7 +79,7 @@ class RanetraceStatusCommand extends Command
         $this->line('─────────────────────────────────────────────────────────────');
         $this->line('Enabled: '.($status['config']['enabled'] ? '<fg=green>Yes</>' : '<fg=red>No</>'));
         if (! $status['config']['enabled']) {
-            $this->line(str_repeat(' ', 2).'→ Nothing is captured or sent. Set RANETRACE_ENABLED=true to turn it on');
+            $this->line(str_repeat(' ', 2).'→ Nothing new is captured. Items already buffered are still sent. Set RANETRACE_ENABLED=true to turn it on');
         }
         foreach ($status['config']['switch_warnings'] as $warning) {
             $this->line('<fg=yellow>!</> '.OutputFormatter::escape($warning));

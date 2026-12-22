@@ -253,7 +253,7 @@ class ReportingDiagnosis
                 'the first job was queued '.$this->ago($waitingSince).' and has not run yet',
                 'Run this command again in a few minutes',
             ),
-            ! $status['config']['enabled'] => $this->unknown('nothing is queued for it while Ranetrace is switched off'),
+            ! $status['config']['enabled'] => $this->unknown('no heartbeat is queued for it while Ranetrace is switched off'),
             ! $status['config']['api_key_configured'] => $this->unknown('nothing is queued for it without a key'),
             $this->isPaused($status) => $this->unknown('nothing is queued for it while everything is paused'),
             $marks['work_ran'] === null => $this->noRecord($status, 'ranetrace:work has not run yet, so nothing was queued for it'),
@@ -347,7 +347,7 @@ class ReportingDiagnosis
     protected function answer(array $status, array $findings): string
     {
         if (! $status['config']['enabled']) {
-            return 'Ranetrace is switched off here, so this application reports nothing.';
+            return 'Ranetrace is switched off here, so nothing new is captured. Items already buffered are still sent.';
         }
 
         $causes = $this->partsInState($findings, ReportingState::Fail);

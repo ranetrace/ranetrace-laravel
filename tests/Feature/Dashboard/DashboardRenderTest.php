@@ -276,5 +276,5 @@ test('the health badge and the checks agree for a disabled app with no ingest ke
         ->toContain('Healthy')
         ->not->toContain('Issues detected')
         ->not->toContain('failing')
-        ->toContain('Ranetrace is disabled, so nothing is sent yet');
+        ->toContain('Ranetrace is disabled, so nothing new is captured');
 });

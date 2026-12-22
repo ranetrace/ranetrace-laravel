@@ -293,7 +293,7 @@ test('a disabled app is healthy and shows how to turn it on under the Enabled ro
 
     expect($output)->toContain('✓ Overall status: healthy')
         ->and($enabledIndex)->not->toBeFalse()
-        ->and($lines[$enabledIndex + 1])->toBe('  → Nothing is captured or sent. Set RANETRACE_ENABLED=true to turn it on')
+        ->and($lines[$enabledIndex + 1])->toBe('  → Nothing new is captured. Items already buffered are still sent. Set RANETRACE_ENABLED=true to turn it on')
         ->and(mb_substr_count($output, 'RANETRACE_ENABLED'))->toBe(1)
         ->and($output)->not->toContain('Enable Ranetrace')
         ->and($output)->not->toContain('Recommendations')

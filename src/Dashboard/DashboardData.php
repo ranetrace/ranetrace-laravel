@@ -251,7 +251,7 @@ class DashboardData
         // nothing is captured or sent), no single buffer is near
         // its own capacity, no drain is stalled, it is not globally paused, and
         // few jobs failed. A disabled installation needs no key, since nothing
-        // is meant to be sent, but a stalled drain counts there too: the worker
+        // new is captured, but a stalled drain counts there too: the worker
         // still sends what was captured before it was switched off.
         $anyBufferNearCapacity = array_any(
             $buffers,
