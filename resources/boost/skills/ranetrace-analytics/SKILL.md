@@ -1,13 +1,9 @@
 ---
 name: ranetrace-analytics
-description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, the data center address filter, the visitor country from Cloudflare, path filtering, and custom request filters.
+description: Set up and configure Ranetrace's privacy-first website analytics with bot detection, the opt-in human-verification beacon, the data center address filter, the visitor country from Cloudflare, path filtering, and custom request filters. Use when setting up website analytics, bot detection or the beacon, keeping data center visits out or letting them in, showing the visitor country, excluding paths, or writing a request filter.
 ---
 
 # Ranetrace website analytics
-
-## When to use this skill
-
-Use this skill when setting up website analytics, configuring bot detection, turning on the human-verification beacon, keeping visits from data centers out or letting them in, getting the visitor's country behind Cloudflare, excluding paths from tracking, or implementing custom request filters.
 
 ## How it works
 

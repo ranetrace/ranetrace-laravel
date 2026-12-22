@@ -1,13 +1,9 @@
 ---
 name: ranetrace-logging
-description: Send application logs to Ranetrace via the auto-registered logging channel, and integrate it with Laravel's logging stack.
+description: Send application logs to Ranetrace via the auto-registered logging channel, and integrate it with Laravel's logging stack. Use when setting up centralized logging or configuring the ranetrace log channel.
 ---
 
 # Ranetrace centralized logging
-
-## When to use this skill
-
-Use this skill when setting up centralized logging to Ranetrace, configuring the Ranetrace log channel, or integrating it with Laravel's logging stack.
 
 ## Setup
 

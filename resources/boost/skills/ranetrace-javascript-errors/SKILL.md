@@ -1,13 +1,9 @@
 ---
 name: ranetrace-javascript-errors
-description: Capture client-side JavaScript errors with breadcrumbs, deduplication, and sampling using Ranetrace's Blade directive.
+description: Capture client-side JavaScript errors with breadcrumbs, deduplication, and sampling using Ranetrace's Blade directive. Use when setting up client-side error tracking, filtering its errors, or capturing a JavaScript error by hand.
 ---
 
 # Ranetrace JavaScript error tracking
-
-## When to use this skill
-
-Use this skill when setting up client-side JavaScript error tracking, configuring error filtering, or using the manual JavaScript error capture API.
 
 ## Setup
 

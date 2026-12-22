@@ -1,13 +1,9 @@
 ---
 name: ranetrace-event-tracking
-description: Track custom application events like sales, signups, and user actions with Ranetrace's privacy-first event system.
+description: Track custom application events like sales, signups, and user actions with Ranetrace's privacy-first event system. Use when tracking e-commerce metrics, user behavior or any application-specific event.
 ---
 
 # Ranetrace event tracking
-
-## When to use this skill
-
-Use this skill when implementing custom event tracking for analytics, e-commerce metrics, user behavior tracking, or any application-specific events.
 
 ## Facades
 
