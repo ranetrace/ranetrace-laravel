@@ -22,6 +22,28 @@ class RanetraceBatchBuffer
      */
     public const array TYPES = ['errors', 'events', 'logs', 'page_visits', 'javascript_errors'];
 
+    /**
+     * The most bytes one buffer takes in the cache store, counted as
+     * serialized. It is one value there, so it has to fit two limits:
+     *
+     * - A worker with 128 MB of memory reads, changes and writes the whole
+     *   buffer at once. That is what decides the number: a buffer of log lines
+     *   of this size peaks at 94 MB in a store that encrypts, 21 MB of it the
+     *   framework, and 8 MB would leave the application's own code nothing.
+     * - The `value` column of Laravel's own cache table is a `mediumText`,
+     *   which holds 16 MB. This size makes a row of 10.7 MB in a store that
+     *   encrypts, because Laravel's encrypter encodes as base64 twice.
+     *
+     * A constant, because nothing an application can set moves either limit.
+     */
+    public const int MAX_BUFFER_BYTES = 6_000_000;
+
+    /**
+     * The bytes an envelope adds to the stored buffer besides its own: its
+     * index in the list and its `bytes` entry, both at their longest.
+     */
+    protected const int ENVELOPE_OVERHEAD_BYTES = 40;
+
     protected const string BUFFER_PREFIX = 'ranetrace:buffer:';
 
     /**
@@ -90,7 +112,7 @@ class RanetraceBatchBuffer
                     ];
                 }
 
-                return $this->putWithinMaxSize($type, $cacheKey, $buffer);
+                return $this->putWithinLimits($type, $cacheKey, $buffer);
             });
         } catch (LockTimeoutException) {
             // Lock not acquired within the wait window. Callers re-queue rather
@@ -118,15 +140,15 @@ class RanetraceBatchBuffer
      * Put envelopes taken with getItems() back at the head of the buffer, in
      * the order given and unchanged, so a batch that was not delivered keeps
      * its ids and capture times and is sent before anything captured since.
-     * A buffer over max_buffer_size keeps its newest items, so the returned
-     * ones are dropped first.
+     * A buffer over a limit keeps its newest items, so the returned ones are
+     * dropped first.
      *
      * The caller has nowhere else to keep the items, so this waits for the
      * lock longer than any holder can keep it. When even that runs out, or the
      * store refuses the write, the items are lost and the loss is logged here,
      * which is why nothing is returned.
      *
-     * @param  array<int, array{id: string, data: array, timestamp: int}>  $envelopes
+     * @param  array<int, array{id: string, data: array, timestamp: int, bytes?: int}>  $envelopes
      */
     public function returnItems(string $type, array $envelopes): void
     {
@@ -143,7 +165,7 @@ class RanetraceBatchBuffer
                     ...$this->store()->get($cacheKey, []),
                 ];
 
-                return $this->putWithinMaxSize($type, $cacheKey, $buffer);
+                return $this->putWithinLimits($type, $cacheKey, $buffer);
             });
         } catch (LockTimeoutException) {
             $isStored = false;
@@ -161,7 +183,7 @@ class RanetraceBatchBuffer
      * Get items from the buffer for processing.
      * Items are atomically removed from the buffer to prevent duplicate processing.
      *
-     * @return array<int, array{id: string, data: array, timestamp: int}>
+     * @return array<int, array{id: string, data: array, timestamp: int, bytes?: int}>
      *
      * @throws InvalidArgumentException
      */
@@ -179,9 +201,10 @@ class RanetraceBatchBuffer
                 // Remove these items from the buffer atomically
                 $buffer = array_slice($buffer, $limit);
 
-                // A drain that brings the buffer below capacity ends the overflow
-                // cycle. Clear the flag so the next overflow is logged again.
-                if (count($buffer) < BatchConfig::maxBufferSize()) {
+                // A drain that brings the buffer below its limits ends the
+                // overflow cycle. Clear the flag so the next one is logged again.
+                $buffer = $this->measure($buffer);
+                if (count($buffer) < BatchConfig::maxBufferSize() && $this->bytesOf($buffer) < self::MAX_BUFFER_BYTES) {
                     $this->store()->forget($cacheKey.':overflow');
                 }
 
@@ -189,7 +212,7 @@ class RanetraceBatchBuffer
                 // it may be false for a key that was not there.
                 if (empty($buffer)) {
                     $this->store()->forget($cacheKey);
-                } elseif (! $this->store()->forever($cacheKey, $buffer)) {
+                } elseif (! $this->putWithinLimits($type, $cacheKey, $buffer)) {
                     // The store may still hold the taken items, and handing
                     // them out as well would send them twice.
                     InternalLogger::error('The cache store refused the buffer after a take, so nothing is sent', ['type' => $type]);
@@ -286,15 +309,16 @@ class RanetraceBatchBuffer
     }
 
     /**
-     * Store the buffer, keeping only its newest max_buffer_size items. It is
-     * stored without expiry: a buffer waits for its drain however long that
-     * takes, so max_buffer_size is its only bound. Overflow drops data by
-     * design, so it is logged, once per overflow cycle.
+     * Store the buffer, keeping only its newest items: at most
+     * `max_buffer_size` of them, and at most MAX_BUFFER_BYTES. It is stored
+     * without expiry: a buffer waits for its drain however long that takes, so
+     * these are its only bounds. Overflow drops data by design, so it is
+     * logged, once per overflow cycle.
      *
-     * @param  array<int, array{id: string, data: array, timestamp: int}>  $buffer
+     * @param  array<int, array{id: string, data: array, timestamp: int, bytes?: int}>  $buffer
      * @return bool False when the store refused the write.
      */
-    protected function putWithinMaxSize(string $type, string $cacheKey, array $buffer): bool
+    protected function putWithinLimits(string $type, string $cacheKey, array $buffer): bool
     {
         $maxSize = BatchConfig::maxBufferSize();
 
@@ -302,18 +326,81 @@ class RanetraceBatchBuffer
             $dropped = count($buffer) - $maxSize;
             $buffer = array_slice($buffer, -$maxSize);
 
-            $this->logOverflowOnce($type, $dropped, $maxSize);
+            $this->logOverflowOnce($type, 'Ranetrace buffer overflow, oldest items dropped', [
+                'dropped' => $dropped,
+                'max' => $maxSize,
+            ]);
+        }
+
+        $buffer = $this->measure($buffer);
+        $dropped = $this->countOverByteLimit($buffer);
+
+        if ($dropped > 0) {
+            $buffer = array_slice($buffer, $dropped);
+
+            $this->logOverflowOnce($type, 'Ranetrace buffer is at its size limit, oldest items dropped', [
+                'dropped' => $dropped,
+                'max_bytes' => self::MAX_BUFFER_BYTES,
+            ]);
         }
 
         return $this->store()->forever($cacheKey, $buffer);
     }
 
     /**
+     * Give every envelope its own size, so the size of the buffer is a sum and
+     * not one more serialization of all of it. Only an envelope that has none
+     * is serialized here: a new one, and one a version without this limit
+     * stored.
+     *
+     * @param  array<int, array{id: string, data: array, timestamp: int, bytes?: int}>  $buffer
+     * @return array<int, array{id: string, data: array, timestamp: int, bytes: int}>
+     */
+    protected function measure(array $buffer): array
+    {
+        foreach ($buffer as $index => $envelope) {
+            if (! isset($envelope['bytes'])) {
+                $buffer[$index]['bytes'] = mb_strlen(serialize($envelope), '8bit') + self::ENVELOPE_OVERHEAD_BYTES;
+            }
+        }
+
+        return $buffer;
+    }
+
+    /**
+     * @param  array<int, array{id: string, data: array, timestamp: int, bytes: int}>  $buffer
+     */
+    protected function bytesOf(array $buffer): int
+    {
+        return array_sum(array_column($buffer, 'bytes'));
+    }
+
+    /**
+     * How many of the oldest envelopes must go for the rest to fit.
+     *
+     * @param  array<int, array{id: string, data: array, timestamp: int, bytes: int}>  $buffer
+     */
+    protected function countOverByteLimit(array $buffer): int
+    {
+        $bytes = $this->bytesOf($buffer);
+        $dropped = 0;
+
+        while ($bytes > self::MAX_BUFFER_BYTES) {
+            $bytes -= $buffer[$dropped]['bytes'];
+            $dropped++;
+        }
+
+        return $dropped;
+    }
+
+    /**
      * Log a buffer-overflow drop at most once per overflow cycle. An overflow
      * flag is set on the first drop and cleared by getItems() once a drain
-     * brings the buffer back below capacity, preventing log spam under load.
+     * brings the buffer back below its limits, preventing log spam under load.
+     *
+     * @param  array<string, int>  $context
      */
-    protected function logOverflowOnce(string $type, int $dropped, int $maxSize): void
+    protected function logOverflowOnce(string $type, string $message, array $context): void
     {
         $flagKey = $this->getCacheKey($type).':overflow';
 
@@ -323,10 +410,6 @@ class RanetraceBatchBuffer
 
         $this->store()->forever($flagKey, true);
 
-        InternalLogger::warning('Ranetrace buffer overflow, oldest items dropped', [
-            'type' => $type,
-            'dropped' => $dropped,
-            'max' => $maxSize,
-        ]);
+        InternalLogger::warning($message, ['type' => $type, ...$context]);
     }
 }

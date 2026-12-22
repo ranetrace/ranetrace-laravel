@@ -65,7 +65,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      */
     public int $uniqueFor = 1500;
 
-    /** @var array<int, array{id: string, data: array, timestamp: int}> */
+    /** @var array<int, array{id: string, data: array, timestamp: int, bytes?: int}> */
     protected array $items = [];
 
     public function __construct(
@@ -430,7 +430,7 @@ class SendBatchToRanetraceJob implements ShouldBeUnique, ShouldQueue
      * older version. Ported from `ranetrace/ranetrace-php`'s
      * `Worker::trimToByteBudget()`, whose semantics this must not drift from.
      *
-     * @return array<int, array{id: string, data: array, timestamp: int}>
+     * @return array<int, array{id: string, data: array, timestamp: int, bytes?: int}>
      */
     protected function trimToByteBudget(): array
     {
