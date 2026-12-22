@@ -56,6 +56,14 @@ final class AnalyticsConfig
     }
 
     /**
+     * How long a visit is held for the beacon on its page to answer.
+     */
+    public static function beaconWaitSeconds(): int
+    {
+        return self::number('beacon.wait_seconds', 15);
+    }
+
+    /**
      * The first path segments whose pages are not counted, in lower case. A
      * blank entry is left out: it would match the home page, whose first
      * segment is empty.

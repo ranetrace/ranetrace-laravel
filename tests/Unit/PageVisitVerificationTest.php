@@ -48,6 +48,20 @@ test('a marked view is buffered as verified, and the mark is consumed', function
         ->and(Cache::store('array')->has(VisitVerificationMark::key($token)))->toBeFalse();
 });
 
+test('a mark outlives the wait by a minute, also when the wait is left blank', function (): void {
+    $this->freezeTime();
+    Config::set('ranetrace.website_analytics.beacon.wait_seconds', '');
+    VisitVerificationMark::put('view-token');
+
+    $this->travel(15 + 60 - 1)->seconds();
+
+    expect(VisitVerificationMark::isMarked('view-token'))->toBeTrue();
+
+    $this->travel(1)->seconds();
+
+    expect(VisitVerificationMark::isMarked('view-token'))->toBeFalse();
+});
+
 test('a marked view whose first attempt could not be buffered is still verified on the retry', function (): void {
     Config::set('ranetrace.batch.lock_wait', 0);
     $token = (string) Str::uuid();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ranetrace\Laravel\Support;
 
 use Illuminate\Contracts\Cache\Repository;
+use Ranetrace\Laravel\Analytics\AnalyticsConfig;
 use Throwable;
 
 /**
@@ -52,7 +53,7 @@ final class VisitVerificationMark
         self::store()->put(
             self::key($token),
             true,
-            now()->addSeconds(self::waitSeconds() + self::TTL_MARGIN_SECONDS)
+            now()->addSeconds(AnalyticsConfig::beaconWaitSeconds() + self::TTL_MARGIN_SECONDS)
         );
     }
 
@@ -90,10 +91,5 @@ final class VisitVerificationMark
     private static function store(): Repository
     {
         return BatchConfig::cacheStore();
-    }
-
-    private static function waitSeconds(): int
-    {
-        return (int) config('ranetrace.website_analytics.beacon.wait_seconds', 15);
     }
 }

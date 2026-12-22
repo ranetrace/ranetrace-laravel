@@ -899,6 +899,27 @@ test('with the beacon on, the visit is delayed and carries the view token unveri
     $this->travelBack();
 });
 
+test('a wait that is blank or not a number holds the visit for 15 seconds, and one of zero does not hold it', function (mixed $configured, int $seconds): void {
+    Bus::fake();
+    $this->freezeTime();
+    config([
+        'queue.default' => 'database',
+        'ranetrace.website_analytics.beacon.enabled' => true,
+        'ranetrace.website_analytics.beacon.wait_seconds' => $configured,
+    ]);
+
+    visitFrom('203.0.113.7');
+
+    Bus::assertDispatched(HandlePageVisitJob::class, fn (HandlePageVisitJob $job): bool => $job->delay->equalTo(now()->addSeconds($seconds))
+        && $job->getVisitData()['held_until'] === now()->addSeconds($seconds)->getTimestamp());
+})->with([
+    'blank' => ['', 15],
+    'null' => [null, 15],
+    'text' => ['short', 15],
+    'a numeric string' => ['20', 20],
+    'zero' => ['0', 0],
+]);
+
 test('with the beacon off, the visit is dispatched without delay and carries no flag', function (): void {
     Bus::fake();
 

@@ -410,7 +410,7 @@ class TrackPageVisit
 
         // One instant for both the delay and the moment the job is told the
         // hold ends, so a job the queue released on time never looks early.
-        $heldUntil = now()->addSeconds((int) config('ranetrace.website_analytics.beacon.wait_seconds', 15));
+        $heldUntil = now()->addSeconds(AnalyticsConfig::beaconWaitSeconds());
 
         $visitData['verified_human'] = false;
         $visitData['view_token'] = $token;
