@@ -6,6 +6,8 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-30
+
 ### Changed
 - **The Boost guideline and the error tracking skill describe the MCP tools that change something as listed by name.** The hosted server no longer has `search_tools` and `execute_tools`: an agent on a connection that allows write actions calls `resolve-error-tool` and the others directly. Run `php artisan boost:update` after the upgrade to refresh the copies in your project
 
