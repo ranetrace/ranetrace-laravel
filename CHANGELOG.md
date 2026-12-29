@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Changed
+- **The Boost guideline and the error tracking skill describe the MCP tools that change something as listed by name.** The hosted server no longer has `search_tools` and `execute_tools`: an agent on a connection that allows write actions calls `resolve-error-tool` and the others directly. Run `php artisan boost:update` after the upgrade to refresh the copies in your project
+
 ## [1.14.0] - 2026-12-22
 
 **Before you update:** if `CACHE_STORE` is not set in your environment, run `php artisan ranetrace:work` with your queue worker until the buffers are empty. They were in the `file` store and are now in your app's default store. A published `config/ranetrace.php` keeps its own `cache_driver` line until you change it. Also look in `.env` for `RANETRACE_` settings that hold `on` or `yes`: they have to be `true` now. If you published the package's views, publish them again with `--force`: an older copy still reads such a setting the old way.

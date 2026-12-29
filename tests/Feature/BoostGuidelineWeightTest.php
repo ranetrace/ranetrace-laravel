@@ -56,7 +56,7 @@ test('the MCP pointer leads to a skill whose description says it covers MCP', fu
     expect($description[1] ?? '')
         ->toContain('MCP')
         ->toContain('OAuth')
-        ->toContain('search_tools')
+        ->toContain('state')
         ->toContain('verdicts')
         ->toContain('notification rules');
 });

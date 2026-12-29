@@ -1,6 +1,6 @@
 ---
 name: ranetrace-error-tracking
-description: Track, investigate, and manage application errors with Ranetrace, and work with the hosted Ranetrace MCP server, including connecting an MCP client over OAuth and fixing a connection that fails, the tools for AI-assisted debugging, the search_tools and execute_tools flow for state changes, the monitored website's verdicts (uptime, performance, Lighthouse, certificate, domain, broken links, DNS), maintenance windows for planned downtime such as a deploy, and the notification rules. Use when working on exception reporting, investigating an error, changing an error state, or connecting to the MCP server.
+description: Track, investigate, and manage application errors with Ranetrace, and work with the hosted Ranetrace MCP server, including connecting an MCP client over OAuth and fixing a connection that fails, the tools for AI-assisted debugging, the tools that change an error's state, the monitored website's verdicts (uptime, performance, Lighthouse, certificate, domain, broken links, DNS), maintenance windows for planned downtime such as a deploy, and the notification rules. Use when working on exception reporting, investigating an error, changing an error state, or connecting to the MCP server.
 ---
 
 # Ranetrace error tracking
@@ -118,31 +118,21 @@ The `servers` entry in `.vscode/mcp.json` that VS Code read before belongs to it
 Two things, both chosen by the user and neither of them changeable from the agent's side:
 
 - **One website.** The connection reaches that site and nothing else in the account.
-- **Read or write.** Writes are off by default. A read-only connection lists the read tools and nothing else: no write tools, and no meta tools either, so there is no catalog for it to search and nothing to refuse at call time. That is why a tool below may simply not be there. Allowing write actions adds `search_tools` and `execute_tools` next to the reads, and the error state tools, the bulk tools, the note create/update/delete tools, the notification-rule update, the tool that sets which channels carry the website and the maintenance window tools all run through those two.
+- **Read or write.** Writes are off by default. A read-only connection lists the read tools and nothing else, which is why a tool below may not be there. Allowing write actions adds the error state tools, the bulk tools, the note create/update/delete tools, the notification-rule update, the tool that sets which channels carry the website and the maintenance window tools.
 
 Connections are listed and revoked by the user on the agent connections page in their Ranetrace account, at `/user/profile/connections`, which also carries the connect instructions. A machine with no browser can use the device authorization grant instead, entering the code it displays at `https://app.ranetrace.com/oauth/device`.
 
-### Changing state: search, then execute
+### Calling a tool
 
-The read tools are listed directly in `tools/list`. The tools that change something are not listed at all. They sit in a tool catalog reached through two meta tools, which a write-enabled connection lists next to the reads:
-
-- `search_tools` takes a `query` and an optional `limit` of 1 to 50. An empty query browses the whole catalog. It answers `{"ok":true,"tools":[{"name":...,"description":...,"inputSchema":...}],"hasMore":false}`.
-- `execute_tools` takes `calls`, a list of `{"name":"<exact name from search_tools>","arguments":{...}}`, at most 10 per call. They run in order and stop at the first error. It answers `{"ok":true,"results":[{"name":...,"content":[...],"isError":false}]}`.
-
-The catalogued names are kebab-cased the same way: the `ResolveErrorTool` in the tables below is `resolve-error-tool`. A direct `tools/call` of a catalogued name answers not found, so search first rather than guessing at a name. `execute_tools` re-checks the write permission, so it is not a way around a read-only connection either.
-
-Resolving an error, end to end:
+Call every tool by its own name in `tools/list`, whether it reads or changes something. The names are kebab-cased: the `ResolveErrorTool` in the tables below is `resolve-error-tool`. Resolving an error takes the error's id and its type:
 
 ```json
-// 1. search_tools arguments
-{"query": "resolve error"}
-
-// 2. what search_tools answers, shortened to the one match, its descriptions elided
-{"ok":true,"tools":[{"name":"resolve-error-tool","description":"...","inputSchema":{"type":"object","properties":{"error_id":{"type":"string","description":"..."},"type":{"type":"string","description":"...","enum":["php","javascript","js"]}},"required":["error_id","type"]}}],"hasMore":false}
-
-// 3. execute_tools arguments, using that exact name
-{"calls":[{"name":"resolve-error-tool","arguments":{"error_id":"err_123","type":"php"}}]}
+{"name": "resolve-error-tool", "arguments": {"error_id": "err_123", "type": "php"}}
 ```
+
+Each tool carries hints for the MCP client: `readOnlyHint` on a tool that only reads, `destructiveHint` on one that changes or removes something that exists. A client can use them to decide when to ask the user first.
+
+On a read-only connection a tool that changes something is not listed, and calling it by name answers not found. Only the user can change that, by connecting again and allowing write actions.
 
 ### Static tokens are refused
 
@@ -153,8 +143,6 @@ The MCP credential is never `RANETRACE_KEY` and never lives in `.env`. The key w
 An application with `RANETRACE_MCP_TOKEN` in `.env` is on a retired setup: there is no local MCP server to run. Point the client at the hosted URL above, approve the connection in the browser, and delete the variable from `.env`.
 
 ### Retrieving errors
-
-Listed directly, so call these by name.
 
 | Tool | Description |
 |---|---|
@@ -172,7 +160,7 @@ An archived error, one `SearchErrorsTool` lists with `include_archived`, is stil
 
 ### Managing error states
 
-In the catalog, so find them with `search_tools` and run them with `execute_tools`.
+Listed on a connection that allows write actions.
 
 | Tool | Description |
 |---|---|
@@ -187,7 +175,7 @@ In the catalog, so find them with `search_tools` and run them with `execute_tool
 
 ### Bulk operations
 
-In the catalog too, same route in.
+Listed on a connection that allows write actions.
 
 | Tool | Description |
 |---|---|
@@ -199,20 +187,20 @@ In the catalog too, same route in.
 
 ### Investigation notes
 
-Reading notes is listed directly; writing them is in the catalog. Notes work on PHP and JavaScript errors alike, so every note call names the error's `type` (`php`, or `javascript` or `js`), the same required argument the error state tools take in the example above.
+Every connection can read notes; writing them needs a connection that allows write actions. Notes work on PHP and JavaScript errors alike, so every note call names the error's `type` (`php`, or `javascript` or `js`), the same required argument the error state tools take in the example above.
 
-| Tool | Description | Where |
+| Tool | Description | Connection |
 |---|---|---|
-| `ListNotesTool` | List all notes on an error | Listed |
-| `GetNoteTool` | Get a specific note | Listed |
-| `CreateNoteTool` | Add a note to an error | Catalog |
-| `CreateNotesTool` | Add multiple notes at once | Catalog |
-| `UpdateNoteTool` | Update a note | Catalog |
-| `DeleteNoteTool` | Delete a note | Catalog |
+| `ListNotesTool` | List all notes on an error | Any |
+| `GetNoteTool` | Get a specific note | Any |
+| `CreateNoteTool` | Add a note to an error | Write |
+| `CreateNotesTool` | Add multiple notes at once | Write |
+| `UpdateNoteTool` | Update a note | Write |
+| `DeleteNoteTool` | Delete a note | Write |
 
 ## Monitor tools
 
-The same MCP server also answers for the website being monitored, not only the application's errors. These are reads, so they are all listed directly.
+The same MCP server also answers for the website being monitored, not only the application's errors. These are reads, so every connection lists them.
 
 | Tool | Description |
 |---|---|
@@ -243,7 +231,7 @@ A maintenance window is a stretch of time the owner, or an agent, marked as plan
 
 Reading: while a window is open, `GetUptimeStatusTool` and `GetMonitorStatusTool` say "Under maintenance" and until when. Do not report downtime inside a window as an outage. The uptime tool's `State` line keeps saying whether the site answers, so `down` under "Under maintenance" is planned downtime. Both tools list the open window and the upcoming ones, each with its start, end, note, who made it and a `window_id`. In the recent outages an outage reads `planned` when all of it fell inside a window, and `10m of it planned` when part of it did. The other monitors' verdicts date from before an open window, because their checks wait.
 
-Writing: before planned work that takes the site down, such as a deploy or a server move, start a window, and end it when the site is back. The tools are in the catalog, so find them with `search_tools` and run them with `execute_tools`.
+Writing: before planned work that takes the site down, such as a deploy or a server move, start a window, and end it when the site is back. These tools need a connection that allows write actions.
 
 | Tool | Description |
 |---|---|
@@ -262,11 +250,11 @@ End the window only when the site answers again. From that moment downtime count
 
 ## Notifications
 
-| Tool | Description | Where |
+| Tool | Description | Connection |
 |---|---|---|
-| `GetNotificationRulesTool` | The owner's notification rules and who hears about this website, verdict first: it flags when a key alert such as website down is switched off, or reaches no channel outside the owner's inbox | Listed |
-| `UpdateNotificationRulesTool` | Change those rules; they are account-wide, so a change made through one website's connection affects every website the owner has | Catalog |
-| `SetChannelWebsiteTool` | Add this connection's website to one of the owner's channels, or take it off, by the `channel_id` that `GetNotificationRulesTool` prints. It changes nothing else about a channel | Catalog |
+| `GetNotificationRulesTool` | The owner's notification rules and who hears about this website, verdict first: it flags when a key alert such as website down is switched off, or reaches no channel outside the owner's inbox | Any |
+| `UpdateNotificationRulesTool` | Change those rules; they are account-wide, so a change made through one website's connection affects every website the owner has | Write |
+| `SetChannelWebsiteTool` | Add this connection's website to one of the owner's channels, or take it off, by the `channel_id` that `GetNotificationRulesTool` prints. It changes nothing else about a channel | Write |
 
 The rules are account-wide; who hears about an alert is per website. A channel is a place alerts go outside the owner's Ranetrace inbox: the owner's email address, a Slack, Discord or Microsoft Teams webhook or a Telegram chat the owner connected, a browser the owner allowed push notifications on, or a webhook that posts each alert as signed JSON to an endpoint the owner runs. Each channel carries the websites and the kinds of alert the owner picked. `GetNotificationRulesTool` lists, for each kind of alert, the channels that carry it for this website, and every channel of the owner by name and type, never by its webhook URL, endpoint or chat id.
 

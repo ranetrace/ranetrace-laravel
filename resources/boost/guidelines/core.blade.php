@@ -70,7 +70,7 @@ The package **always registers** a `ranetrace` log channel, regardless of the fe
 
 ### MCP server
 
-Ranetrace hosts an MCP server for errors, investigation notes, error state, the monitored website's monitor verdicts and the owner's notification rules. It runs on Ranetrace, so there is nothing to install or run in the application. Connect an MCP client that supports OAuth to `https://api.ranetrace.com/mcp`. At the approval screen the user picks one website and whether the agent may write. No token goes in `.env`: an application with `RANETRACE_MCP_TOKEN` there is on a retired setup, so delete the variable. For the tools, the `search_tools` and `execute_tools` flow for state changes, and connection problems, activate the `ranetrace-error-tracking` skill.
+Ranetrace hosts an MCP server for errors, investigation notes, error state, the monitored website's monitor verdicts and the owner's notification rules. It runs on Ranetrace, so there is nothing to install or run in the application. Connect an MCP client that supports OAuth to `https://api.ranetrace.com/mcp`. At the approval screen the user picks one website and whether the agent may write. No token goes in `.env`: an application with `RANETRACE_MCP_TOKEN` there is on a retired setup, so delete the variable. For the tools and connection problems, activate the `ranetrace-error-tracking` skill.
 
 ### Testing
 
