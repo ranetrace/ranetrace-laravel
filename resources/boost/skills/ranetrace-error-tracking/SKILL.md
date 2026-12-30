@@ -156,7 +156,7 @@ To find errors that mention a phrase, or that come from one class or file, pass 
 
 A long message is printed in part. The lists (`LatestErrorsTool`, `SearchErrorsTool` and the top ten of `ErrorStatsTool`) print the first 300 characters of a longer message, and `GetErrorTool` the first 2,000. A cut message says so after its closing quote, with the length of the whole message, as in `(first 300 of 7,012 characters, get-error-tool prints more)`. `query` still matches the whole stored message, and the whole message is on the error's page in Ranetrace. `GetErrorTool` cuts the message of a previous exception the same way: to its first 2,000 characters where the exception is printed with its source and frames, and to its first 300 where it is one line in the list of the rest. Its note stands on the line under the cut message.
 
-An archived error, one `SearchErrorsTool` lists with `include_archived`, is still read by `GetErrorTool`, `GetErrorActivityTool`, `ListNotesTool` and `GetNoteTool`, and each prints `**Archived:** yes` for it.
+A deleted error, one `SearchErrorsTool` lists with `include_deleted`, is still read by `GetErrorTool`, `GetErrorActivityTool`, `ListNotesTool` and `GetNoteTool`, and each prints `**Deleted:** yes` for it.
 
 ### Managing error states
 
