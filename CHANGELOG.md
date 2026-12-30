@@ -6,6 +6,8 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-30
+
 ### Changed
 - **The error tracking skill names the MCP server's `include_deleted`.** The option of `search-errors-tool` was called `include_archived`, and a deleted error was marked `Archived: yes`; it is `Deleted: yes` now. Run `php artisan boost:update` after the upgrade to refresh the copy in your project
 
