@@ -22,8 +22,8 @@ use Illuminate\Foundation\Exceptions\Renderer\Mappers\BladeMapper;
 final class BladeTemplateLines extends BladeMapper
 {
     /**
-     * The template compiled with a line marker before every echo, directive
-     * and component tag, so each compiled line carries the template line it
+     * The template compiled with a line marker before every echo, directive,
+     * component tag and Livewire tag, so each compiled line carries the template line it
      * came from.
      */
     public function sourceMap(string $template): string
@@ -31,6 +31,7 @@ final class BladeTemplateLines extends BladeMapper
         $value = $this->addEchoLineNumbers($template);
         $value = $this->addStatementLineNumbers($value);
         $value = $this->addBladeComponentLineNumbers($value);
+        $value = $this->addLivewireTagLineNumbers($value);
 
         return $this->trimEmptyLines($this->bladeCompiler->compileString($value));
     }
@@ -41,5 +42,22 @@ final class BladeTemplateLines extends BladeMapper
     public function templateLine(string $sourceMap, int $compiledLine): int
     {
         return $this->findClosestLineNumberMapping($sourceMap, $compiledLine);
+    }
+
+    /**
+     * Laravel's mapper marks `<x-...>` tags alone, so an error out of a
+     * `<livewire:...>` tag would read as the marker above it. Works the way
+     * {@see BladeMapper::addBladeComponentLineNumbers()} does.
+     */
+    private function addLivewireTagLineNumbers(string $value): string
+    {
+        preg_match_all('/<\s*livewire[-:][\w\-:.]*/', $value, $matches, PREG_OFFSET_CAPTURE);
+
+        foreach (array_reverse($matches[0]) as [, $offset]) {
+            // The offset counts bytes and the position characters.
+            $value = $this->insertLineNumberAtPosition(mb_strlen(mb_strcut($value, 0, $offset, 'UTF-8'), 'UTF-8'), $value);
+        }
+
+        return $value;
     }
 }

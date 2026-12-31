@@ -9,6 +9,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 ### Added
 - **`RANETRACE_EVENTS_CAPTURE_USER_ID=false` leaves the signed-in user's id out of events.** Every event got that id when the application passed none, so an application could not send an event without it. The setting is `events.capture_user_id` and is on by default. An id you pass yourself is still sent
 
+### Fixed
+- **An error inside a component called with a `<livewire:name />` tag shows the line of that tag in the template.** The stack frame of the template showed the line of an earlier directive, echo or component tag
+
 ## [1.14.2] - 2026-12-30
 
 ### Changed

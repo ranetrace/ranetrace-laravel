@@ -188,6 +188,29 @@ test('with source capture off no template line leaves the app, context included'
         ->and((string) json_encode($item))->not->toContain('diffInSeconds(now())');
 });
 
+test('an error out of a Livewire component maps to the line of its tag', function (string $tag): void {
+    // Livewire is not installed here, so this precompiler stands in for the one
+    // it registers: the tag becomes PHP of its own that mounts the component.
+    Blade::precompiler(fn (string $value): string => (string) preg_replace(
+        '/<\s*livewire[-:][\w\-:.]*\s*\/>/',
+        "<?php\n\$component = 'counter';\nthrowFromInsideBlade();\n?>",
+        $value,
+    ));
+
+    $template = bladeTemplate('page.blade.php', "<div>\n    <h1>{{ 'Héllo' }}</h1>\n    <p>One</p>\n    <p>Two</p>\n    {$tag}\n    <p>{{ 'After' }}</p>\n</div>");
+
+    Ranetrace::report(renderBladeTemplate($template));
+
+    $frame = collect(onlyBufferedItem('errors')['previous'][0]['frames'])->firstWhere('function', 'throwFromInsideBlade');
+
+    expect($frame['file'])->toBe($this->viewDirectory.'/page.blade.php')
+        ->and($frame['line'])->toBe(5);
+})->with([
+    '<livewire:counter />',
+    '<livewire-counter/>',
+    '<livewire:pages::shop.counter />',
+]);
+
 test('a frame outside the compiled view directory is not the mapper\'s', function (): void {
     expect(BladeFrameMapper::forApplication()->map(new FrameLocation(__FILE__, 10)))->toBeNull();
 });
