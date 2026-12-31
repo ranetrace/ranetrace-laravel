@@ -207,7 +207,10 @@ class Ranetrace
      */
     public function buildEventPayload(string $eventName, array $properties = [], int|string|null $userId = null): ?array
     {
-        $userId ??= CoreConfig::authenticatedUserId();
+        if (SwitchConfig::isOn('ranetrace.events.capture_user_id')) {
+            $userId ??= CoreConfig::authenticatedUserId();
+        }
+
         $user = $userId === null ? null : ['id' => $userId];
 
         [$url, $userAgentHash, $sessionIdHash, $sensitivePathValues] = $this->eventRequestContext(request(), app()->runningInConsole());

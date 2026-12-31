@@ -6,6 +6,9 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 
 ## [Unreleased]
 
+### Added
+- **`RANETRACE_EVENTS_CAPTURE_USER_ID=false` leaves the signed-in user's id out of events.** Every event got that id when the application passed none, so an application could not send an event without it. The setting is `events.capture_user_id` and is on by default. An id you pass yourself is still sent
+
 ## [1.14.2] - 2026-12-30
 
 ### Changed

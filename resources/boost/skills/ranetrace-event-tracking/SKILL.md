@@ -60,7 +60,7 @@ RanetraceEvents::productAddedToCart(
 ### User actions
 
 ```php
-// Track user registration (auto-detects authenticated user if $userId is null)
+// Track user registration (auto-detects authenticated user if $userId is null, unless events.capture_user_id is off)
 RanetraceEvents::userRegistered(userId: $user->id);
 
 // Track user login
@@ -102,6 +102,7 @@ Invalid: `UserRegistered`, `a`, `123_event`, `my-event`
     'queue' => env('RANETRACE_EVENTS_QUEUE', true),
     'queue_name' => env('RANETRACE_EVENTS_QUEUE_NAME', null), // unset: the connection's default queue
     'timeout' => env('RANETRACE_EVENTS_TIMEOUT', 10),
+    'capture_user_id' => env('RANETRACE_EVENTS_CAPTURE_USER_ID', true), // false: only a $userId you pass yourself
 ],
 ```
 

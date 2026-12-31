@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
 use Ranetrace\Laravel\Events\EventTracker;
 use Ranetrace\Laravel\Facades\Ranetrace;
+use Ranetrace\Laravel\Facades\RanetraceEvents;
 use Ranetrace\Laravel\Jobs\HandleEventJob;
 use Ranetrace\Laravel\Services\RanetraceBatchBuffer;
 use Ranetrace\Laravel\Support\Core;
@@ -216,6 +218,43 @@ test('it allows explicit user id override', function (): void {
 
         return $eventData['user']['id'] === 456;
     });
+});
+
+test('it leaves the signed-in user out of every event when user ids are switched off', function (string|bool $switch): void {
+    Queue::fake();
+    Config::set('ranetrace.events.capture_user_id', $switch);
+    $this->actingAs((new User)->forceFill(['id' => 123]));
+
+    Ranetrace::trackEvent('test_event', ['plan' => 'pro']);
+    RanetraceEvents::sale(orderId: 'ORDER-1', totalAmount: 10);
+
+    Queue::assertPushed(HandleEventJob::class, 2);
+    Queue::assertPushed(HandleEventJob::class, fn (HandleEventJob $job): bool => $job->getEventData()['event_name'] === 'test_event'
+        && $job->getEventData()['user'] === null
+        && $job->getEventData()['properties'] === ['plan' => 'pro']);
+    Queue::assertPushed(HandleEventJob::class, fn (HandleEventJob $job): bool => $job->getEventData()['event_name'] === 'sale'
+        && $job->getEventData()['user'] === null);
+})->with(['false' => false, 'a word that is not true or false' => 'off']);
+
+test('it does not ask who is signed in when user ids are switched off', function (): void {
+    Queue::fake();
+    $logger = spyOnInternalLog();
+    useThrowingAuthGuard('Session store unreachable');
+    Config::set('ranetrace.events.capture_user_id', false);
+
+    Ranetrace::trackEvent('test_event', []);
+
+    Queue::assertPushed(HandleEventJob::class, 1);
+    $logger->shouldNotHaveReceived('warning');
+});
+
+test('it sends a user id the application passes itself when user ids are switched off', function (): void {
+    Queue::fake();
+    Config::set('ranetrace.events.capture_user_id', false);
+
+    Ranetrace::trackEvent('test_event', [], 456);
+
+    Queue::assertPushed(HandleEventJob::class, fn (HandleEventJob $job): bool => $job->getEventData()['user'] === ['id' => 456]);
 });
 
 test('an auth guard that throws costs the event its user, never the event', function (): void {

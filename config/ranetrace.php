@@ -41,6 +41,12 @@ return [
         'queue' => env('RANETRACE_EVENTS_QUEUE', true),
         'queue_name' => env('RANETRACE_EVENTS_QUEUE_NAME', null), // unset: the connection's default queue
         'timeout' => env('RANETRACE_EVENTS_TIMEOUT', 10),
+
+        /*
+         * An event carries the id of the signed-in user. Turn it off and it
+         * carries no user, unless you pass a `$userId` yourself.
+         */
+        'capture_user_id' => env('RANETRACE_EVENTS_CAPTURE_USER_ID', true),
     ],
 
     'logging' => [

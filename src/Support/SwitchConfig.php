@@ -32,6 +32,7 @@ final class SwitchConfig
         'ranetrace.errors.capture_user_email' => ['variable' => 'RANETRACE_ERRORS_CAPTURE_USER_EMAIL', 'default' => false],
         'ranetrace.errors.capture_source' => ['variable' => 'RANETRACE_ERRORS_CAPTURE_SOURCE', 'default' => true],
         'ranetrace.events.enabled' => ['variable' => 'RANETRACE_EVENTS_ENABLED', 'default' => true],
+        'ranetrace.events.capture_user_id' => ['variable' => 'RANETRACE_EVENTS_CAPTURE_USER_ID', 'default' => true],
         'ranetrace.events.queue' => ['variable' => 'RANETRACE_EVENTS_QUEUE', 'default' => true],
         'ranetrace.logging.enabled' => ['variable' => 'RANETRACE_LOGGING_ENABLED', 'default' => false],
         'ranetrace.logging.queue' => ['variable' => 'RANETRACE_LOGGING_QUEUE', 'default' => true],
