@@ -9,6 +9,10 @@ This file starts at 1.0.0. The package was re-versioned to share a major with `r
 ### Added
 - **`RANETRACE_EVENTS_CAPTURE_USER_ID=false` leaves the signed-in user's id out of events.** Every event got that id when the application passed none, so an application could not send an event without it. The setting is `events.capture_user_id` and is on by default. An id you pass yourself is still sent
 
+### Changed
+- **The values passed to functions no longer leave your application in a stack trace.** The text of a trace showed them, strings cut to 15 characters, unless `zend.exception_ignore_args` was on. A line now reads `#0 app/Login.php(12): App\Login->attempt()` whatever that setting says. The same goes for an exception in log context or event properties. Errors keep their groups. A trace your own code puts in log context or event properties as a string is still sent as you wrote it, scrubbed
+- **The package requires `ranetrace/ranetrace-php` 1.13.0 or later**, which takes those values out
+
 ### Fixed
 - **An error inside a component called with a `<livewire:name />` tag shows the line of that tag in the template.** The stack frame of the template showed the line of an earlier directive, echo or component tag
 

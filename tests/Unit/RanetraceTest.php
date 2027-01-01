@@ -318,6 +318,25 @@ test('error payload redacts key=value secrets in the exception message', functio
         ->and($payload['message'])->not->toContain('hunter2');
 });
 
+test('the trace of an error holds no value passed to a function', function (): void {
+    $previous = ini_set('zend.exception_ignore_args', '0');
+    $previousLength = ini_set('zend.exception_string_param_max_len', '15');
+
+    try {
+        (static fn (string $pin) => throw new RuntimeException('Wrong code'))(strrev('2retnuh'));
+    } catch (RuntimeException $exception) {
+        $written = $exception->getTraceAsString();
+        $payload = invokeBuildErrorPayload($exception);
+    } finally {
+        ini_set('zend.exception_ignore_args', (string) $previous);
+        ini_set('zend.exception_string_param_max_len', (string) $previousLength);
+    }
+
+    expect($written)->toContain("('hunter2')")
+        ->and($payload['trace'])->toStartWith('#0 ')
+        ->and($payload['trace'])->not->toContain('hunter2');
+});
+
 test('user payload uses getAuthIdentifier() and is null-safe for missing email', function (): void {
     $ranetrace = new Ranetrace;
 
